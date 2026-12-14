@@ -55,20 +55,20 @@ Log Files             Storage Manager
 
 ### 3.2 コンポーネント一覧
 
-| コンポーネント | 責務 |
-| --- | --- |
-| CLI | ユーザーからのコマンド入力および処理結果の出力 |
-| Command Parser | コマンドの解析および引数の検証 |
-| Command Executor | 解析されたコマンドに対応する処理の実行 |
-| Record Manager | レコードの検索、追加、更新および削除 |
-| Storage Manager | データファイルの管理およびページ単位の読み書き |
-| Buffer Manager | メモリ上のページ管理およびディスクI/Oの効率化 |
-| Index Manager | インデックスの管理および検索処理の効率化 |
-| Transaction Manager | トランザクションの開始、確定および取消 |
-| Log Manager | REDO・UNDOに関するログ情報の管理 |
-| Recovery Manager | 障害発生後のデータベースの復旧 |
+| コンポーネント | 責務 | 詳細設計 |
+| --- | --- | --- |
+| CLI | ユーザーからのコマンド入力および処理結果の出力 |未作成 |
+| Command Parser | コマンドの解析および引数の検証 |未作成 |
+| Command Executor | 解析されたコマンドに対応する処理の実行 |未作成 |
+| Storage Manager | データファイルの管理 | [Datafile](design/storage/datafile.md) |
+| Page Manager | ページ内部の管理 | [Page](design/storage/page.md) |
+| Record Manager | レコードの管理 | [Record](design/storage/record.md) |
+| Buffer Manager | バッファキャッシュの管理 | 未作成 |
+| Transaction Manager | トランザクション管理 | 未作成 |
+| Log Manager | REDO・UNDOの管理 | 未作成 |
+| Recovery Manager | 障害回復 | 未作成 |
+| Index Manager | インデックス管理 | 未作成 |
 
-Recovery Managerの詳細な構成および他コンポーネントとの関係は、障害回復機能の設計時に定義する。
 
 ## 4. データ管理
 
