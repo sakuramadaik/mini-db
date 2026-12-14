@@ -1,7 +1,7 @@
 #include <stdio.h>
 #include <strings.h>
 
-#include "parser.h"
+#include "cli/parser.h"
 
 int parser_parse(const char *input, Command *command)
 {

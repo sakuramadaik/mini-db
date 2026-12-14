@@ -1,7 +1,7 @@
 #ifndef EXECUTOR_H
 #define EXECUTOR_H
 
-#include "command.h"
+#include "cli/command.h"
 
 typedef enum {
     EXEC_ERROR = -1,

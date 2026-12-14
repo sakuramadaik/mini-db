@@ -1,7 +1,7 @@
 #ifndef PARSER_H
 #define PARSER_H
 
-#include "command.h"
+#include "cli/command.h"
 
 int parser_parse(const char *input, Command *command);
 

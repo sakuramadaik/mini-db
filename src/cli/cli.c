@@ -1,9 +1,9 @@
 #include <stdio.h>
 #include <string.h>
 
-#include "cli.h"
-#include "parser.h"
-#include "executor.h"
+#include "cli/cli.h"
+#include "cli/parser.h"
+#include "cli/executor.h"
 
 #define INPUT_SIZE 1024
 

@@ -1,6 +1,6 @@
 #include <stdio.h>
 
-#include "executor.h"
+#include "cli/executor.h"
 
 ExecuteResult executor_execute(const Command *command)
 {
