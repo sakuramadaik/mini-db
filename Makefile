@@ -1,12 +1,18 @@
 CC = gcc
-CFLAGS = -std=c17 -Wall -Wextra -g
-TARGET = mini-db
-SRC = src/main.c
+CFLAGS = -Wall -Wextra -g -std=c11 -Iinclude
 
-$(TARGET): $(SRC)
-	$(CC) $(CFLAGS) $(SRC) -o $(TARGET)
+TARGET = mydb
+SRCS = src/main.c \
+       src/cli.c \
+       src/parser.c \
+       src/executor.c
 
-.PHONY: clean
+.PHONY: all clean
+
+all: $(TARGET)
+
+$(TARGET): $(SRCS) $(wildcard include/*.h)
+	$(CC) $(CFLAGS) $(SRCS) -o $(TARGET)
 
 clean:
 	rm -f $(TARGET)
