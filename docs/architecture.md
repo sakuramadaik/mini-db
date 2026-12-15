@@ -60,9 +60,10 @@ Log Files             Storage Manager
 | CLI | ユーザーからのコマンド入力および処理結果の出力 |未作成 |
 | Command Parser | コマンドの解析および引数の検証 |未作成 |
 | Command Executor | 解析されたコマンドに対応する処理の実行 |未作成 |
-| Storage Manager | データファイルの管理 | [Datafile](design/storage/datafile.md) |
-| Page Manager | ページ内部の管理 | [Page](design/storage/page.md) |
-| Record Manager | レコードの管理 | [Record](design/storage/record.md) |
+| Storage Manager | データファイルの管理 | [Datafile](storage/datafile.md) |
+| disk Manager | データファイルの管理 | [Datafile](storage/disk_mnager.md) |
+| Page Manager | ページ内部の管理 | [Page](storage/page_manager.md) |
+| Record Manager | レコードの管理 | [Record](storage/record_manager.md) |
 | Buffer Manager | バッファキャッシュの管理 | 未作成 |
 | Transaction Manager | トランザクション管理 | 未作成 |
 | Log Manager | REDO・UNDOの管理 | 未作成 |
