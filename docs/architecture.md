@@ -60,7 +60,6 @@ Log Files             Storage Manager
 | CLI | ユーザーからのコマンド入力および処理結果の出力 |未作成 |
 | Command Parser | コマンドの解析および引数の検証 |未作成 |
 | Command Executor | 解析されたコマンドに対応する処理の実行 |未作成 |
-| Storage Manager | データファイルの管理 | [Datafile](storage/datafile.md) |
 | disk Manager | データファイルの管理 | [Datafile](storage/disk_mnager.md) |
 | Page Manager | ページ内部の管理 | [Page](storage/page_manager.md) |
 | Record Manager | レコードの管理 | [Record](storage/record_manager.md) |
