@@ -1,197 +1,133 @@
 #include "storage/page_manager.h"
-
 #include <string.h>
 
-/*
- * 4バイトの整数をリトルエンディアンで格納する。
- */
-static void write_u32(uint8_t *p, uint32_t value)
+typedef struct {
+    uint16_t offset, size;
+} Slot;
+void page_init(Page *p, PageId id)
 {
-    p[0] = (uint8_t)value;
-    p[1] = (uint8_t)(value >> 8);
-    p[2] = (uint8_t)(value >> 16);
-    p[3] = (uint8_t)(value >> 24);
+    *p = (Page){.h = {.id = id, .type = HEAP_PAGE, .upper = PAYLOAD}};
 }
 
-/*
- * リトルエンディアンの4バイト整数を取得する。
- */
-static uint32_t read_u32(const uint8_t *p)
+PageId page_get_id(const Page *p)
 {
-    return
-        (uint32_t)p[0] |
-        ((uint32_t)p[1] << 8) |
-        ((uint32_t)p[2] << 16) |
-        ((uint32_t)p[3] << 24);
+    return p->h.id;
 }
 
-/*
- * スロットのページ内オフセットを計算する。
- */
-static uint32_t slot_offset(SlotId slot_id)
+_Static_assert(sizeof(Slot) == 4, "slot format");
+static Slot slot(const Page *p, SlotId i)
 {
-    return PAGE_HEADER_SIZE + slot_id * SLOT_SIZE;
+    Slot s;
+    memcpy(&s, p->data + i * sizeof s, sizeof s);
+    return s;
 }
 
-/*
- * ページを初期化する。
- */
-void page_init(Page *page, PageId page_id)
+static bool valid(const Page *p)
 {
-    memset(page->data, 0, PAGE_SIZE);
-
-    write_u32(page->data, page_id);
-    write_u32(page->data + 4, 0);
+    return p->h.type == HEAP_PAGE && p->h.lower <= p->h.upper && p->h.upper <= PAYLOAD &&
+           p->h.lower == sizeof(Slot) * p->h.count;
 }
 
-/*
- * ページIDを取得する。
- */
-PageId page_get_id(const Page *page)
+uint32_t page_get_record_count(const Page *p)
 {
-    return read_u32(page->data);
+    unsigned n = 0;
+    if (valid(p))
+        for (unsigned i = 0; i < p->h.count; i++)
+            n += slot(p, i).size != 0;
+    return n;
 }
 
-/*
- * 使用中レコード数を取得する。
- */
-uint32_t page_get_record_count(const Page *page)
+int page_get(const Page *p, SlotId i, Tuple *t)
 {
-    return read_u32(page->data + 4);
-}
-
-/*
- * 使用中レコード数を設定する。
- */
-static void set_record_count(
-    Page *page,
-    uint32_t count
-)
-{
-    write_u32(page->data + 4, count);
-}
-
-/*
- * 空きスロットにレコードを追加する。
- *
- * 戻り値:
- * 0 : 成功
- * 1 : 空きスロットなし
- */
-int page_insert(
-    Page *page,
-    const Record *record,
-    SlotId *slot_id
-)
-{
-    for (SlotId i = 0; i < MAX_SLOTS; i++) {
-
-        uint8_t *slot =
-            page->data + slot_offset(i);
-
-        if (slot[0] == 0) {
-
-            slot[0] = 1;
-
-            write_u32(slot + 1, record->id);
-            write_u32(slot + 5, record->code);
-
-            set_record_count(
-                page,
-                page_get_record_count(page) + 1
-            );
-
-            *slot_id = i;
-
-            return 0;
-        }
-    }
-
-    return 1;
-}
-
-/*
- * 指定されたスロットからレコードを取得する。
- *
- * 戻り値:
- * 0 : 成功
- * 1 : レコードなし
- * -1: 不正なスロットID
- */
-int page_read(
-    const Page *page,
-    SlotId slot_id,
-    Record *record
-)
-{
-    if (slot_id >= MAX_SLOTS) {
+    if (!valid(p) || i >= p->h.count)
         return -1;
-    }
-
-    const uint8_t *slot =
-        page->data + slot_offset(slot_id);
-
-    if (slot[0] == 0) {
-        return 1;
-    }
-
-    record->id = read_u32(slot + 1);
-    record->code = read_u32(slot + 5);
-
+    Slot s = slot(p, i);
+    if (!s.size || s.offset < p->h.upper || s.offset + s.size > PAYLOAD)
+        return -1;
+    t->size = s.size;
+    memcpy(t->bytes, p->data + s.offset, s.size);
     return 0;
 }
 
-/*
- * 指定されたレコードを更新する。
- */
-int page_update(
-    Page *page,
-    SlotId slot_id,
-    const Record *record
-)
+static int put(Page *p, SlotId i, const Tuple *t)
 {
-    if (slot_id >= MAX_SLOTS) {
+    unsigned low = p->h.lower + (i == p->h.count ? sizeof(Slot) : 0);
+    if (!t->size)
         return -1;
-    }
-
-    uint8_t *slot =
-        page->data + slot_offset(slot_id);
-
-    if (slot[0] == 0) {
+    if (low + t->size > p->h.upper)
         return 1;
-    }
-
-    write_u32(slot + 1, record->id);
-    write_u32(slot + 5, record->code);
-
+    p->h.lower = low;
+    p->h.upper -= t->size;
+    if (i == p->h.count)
+        p->h.count++;
+    Slot s = {p->h.upper, t->size};
+    memcpy(p->data + i * sizeof s, &s, sizeof s);
+    memcpy(p->data + s.offset, t->bytes, s.size);
     return 0;
 }
 
-/*
- * 指定されたレコードを削除する。
- */
-int page_delete(
-    Page *page,
-    SlotId slot_id
-)
+int page_add(Page *p, const Tuple *t, SlotId *i)
 {
-    if (slot_id >= MAX_SLOTS) {
+    if (!valid(p))
         return -1;
+    for (*i = 0; *i < p->h.count; (*i)++)
+        if (!slot(p, *i).size)
+            break;
+    return put(p, *i, t);
+}
+
+// Repack into scratch space so a failed resize leaves all RIDs intact.
+int page_replace(Page *p, SlotId i, const Tuple *t)
+{
+    if (!valid(p) || i >= p->h.count || !slot(p, i).size)
+        return -1;
+    Page out = {.h = p->h};
+    out.h.upper = PAYLOAD;
+    for (unsigned j = 0; j < p->h.count; j++) {
+        if (j == i || !slot(p, j).size)
+            continue;
+        Tuple old;
+        if (page_get(p, j, &old) || put(&out, j, &old))
+            return -1;
     }
-
-    uint8_t *slot =
-        page->data + slot_offset(slot_id);
-
-    if (slot[0] == 0) {
-        return 1;
+    if (t) {
+        int rc = put(&out, i, t);
+        if (rc)
+            return rc;
     }
+    *p = out;
+    return 0;
+}
 
-    memset(slot, 0, SLOT_SIZE);
+int page_delete(Page *p, SlotId i)
+{
+    return page_replace(p, i, NULL);
+}
 
-    set_record_count(
-        page,
-        page_get_record_count(page) - 1
-    );
+static Tuple fixed(const Record *r)
+{
+    Tuple t = {.size = sizeof *r};
+    memcpy(t.bytes, r, sizeof *r);
+    return t;
+}
 
+int page_insert(Page *p, const Record *r, SlotId *i)
+{
+    Tuple t = fixed(r);
+    return page_add(p, &t, i) ? -1 : 0;
+}
+
+int page_update(Page *p, SlotId i, const Record *r)
+{
+    Tuple t = fixed(r);
+    return page_replace(p, i, &t) ? -1 : 0;
+}
+
+int page_read(const Page *p, SlotId i, Record *r)
+{
+    Tuple t;
+    if (page_get(p, i, &t) || t.size != sizeof *r)
+        return -1;
+    memcpy(r, t.bytes, t.size);
     return 0;
 }
