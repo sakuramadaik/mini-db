@@ -22,20 +22,15 @@ info:
 	@echo "Headers:"
 	@echo $(HEADERS)
 
-# Storage System
-STORAGE_SRCS := \
-    src/storage/disk/disk_manager.c \
-    src/storage/page/page_manager.c \
-    src/storage/record/record_manager.c
-
-# Test
-TEST_SRC := tests/storage/test_storage.c
-TEST_BIN := build/tests/test_storage
+STORAGE_SRCS := $(filter src/storage/%,$(SRCS))
+TESTS := $(patsubst tests/%.c,build/tests/%,$(wildcard tests/test_*.c))
 
 .PHONY: test
+test: $(TESTS)
+	@set -e; dir=$$(mktemp -d); mkdir -p "$$dir/tests/data"; \
+	for test in $(abspath $(TESTS)); do (cd "$$dir" && "$$test"); done; \
+	rm -rf "$$dir"
 
-test:
-	mkdir -p build/tests tests/data
-	$(CC) -std=c11 -Wall -Wextra -g -Iinclude \
-	    $(TEST_SRC) $(STORAGE_SRCS) -o $(TEST_BIN)
-	./$(TEST_BIN)
+build/tests/%: tests/%.c $(STORAGE_SRCS) $(HEADERS) Makefile
+	mkdir -p build/tests
+	$(CC) $(CFLAGS) -UNDEBUG $< $(STORAGE_SRCS) -o $@

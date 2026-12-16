@@ -7,6 +7,16 @@
 #include <unistd.h>
 #include <sys/stat.h>
 #include <errno.h>
+#include <stdlib.h>
+#include "storage/buffer_manager.h"
+
+#define DB_MAGIC 0x3142444d
+#define DB_VERSION 1
+typedef struct {
+    uint32_t magic, version, size, count, catalog, free_head, next_table;
+    uint8_t reserved[PAGE_SIZE - 28];
+} FileHeader;
+_Static_assert(sizeof(FileHeader) == PAGE_SIZE, "file format");
 
 /*
  * データファイルを開く。
@@ -20,28 +30,54 @@ int disk_open(DiskManager *dm, const char *path)
         return -1;
     }
 
+    dm->pool = calloc(1, sizeof(BufferManager));
+    if (!dm->pool || disk_get_page_count(dm, &dm->page_count))
+        goto fail;
+    if (!dm->page_count) {
+        dm->catalog = dm->free_head = 0;
+        dm->next_table = 1;
+        if (ftruncate(dm->fd, PAGE_SIZE))
+            goto fail;
+        dm->page_count = 1;
+        if (disk_sync(dm))
+            goto fail;
+    } else {
+        FileHeader h;
+        if (disk_read_page(dm, 0, &h))
+            goto fail;
+        if (h.magic != DB_MAGIC || h.version != DB_VERSION || h.size != PAGE_SIZE ||
+            h.count != dm->page_count || h.catalog >= h.count || h.free_head >= h.count ||
+            !h.next_table) {
+            errno = EINVAL;
+            goto fail;
+        }
+        dm->catalog = h.catalog;
+        dm->free_head = h.free_head;
+        dm->next_table = h.next_table;
+    }
     return 0;
+fail:
+    free(dm->pool);
+    close(dm->fd);
+    dm->fd = -1;
+    return -1;
 }
 
-/*
- * データファイルを閉じる。
- */
 int disk_close(DiskManager *dm)
 {
-    int result = close(dm->fd);
-
+    int status = disk_sync(dm);
+    free(dm->pool);
+    dm->pool = NULL;
+    if (close(dm->fd))
+        status = -1;
     dm->fd = -1;
-
-    return result;
+    return status;
 }
 
 /*
  * 現在のファイルサイズからページ数を取得する。
  */
-int disk_get_page_count(
-    DiskManager *dm,
-    uint32_t *page_count
-)
+int disk_get_page_count(DiskManager *dm, uint32_t *page_count)
 {
     struct stat st;
 
@@ -68,23 +104,15 @@ int disk_get_page_count(
 /*
  * 指定されたページを読み込む。
  */
-int disk_read_page(
-    DiskManager *dm,
-    PageId page_id,
-    void *buffer
-)
+int disk_read_page(DiskManager *dm, PageId page_id, void *buffer)
 {
     off_t offset = (off_t)page_id * PAGE_SIZE;
     size_t total = 0;
 
     while (total < PAGE_SIZE) {
 
-        ssize_t result = pread(
-            dm->fd,
-            (uint8_t *)buffer + total,
-            PAGE_SIZE - total,
-            offset + (off_t)total
-        );
+        ssize_t result =
+            pread(dm->fd, (uint8_t *)buffer + total, PAGE_SIZE - total, offset + (off_t)total);
 
         if (result == -1) {
             if (errno == EINTR) {
@@ -108,11 +136,7 @@ int disk_read_page(
 /*
  * 指定されたページを書き込む。
  */
-int disk_write_page(
-    DiskManager *dm,
-    PageId page_id,
-    const void *buffer
-)
+int disk_write_page(DiskManager *dm, PageId page_id, const void *buffer)
 {
     off_t offset = (off_t)page_id * PAGE_SIZE;
     size_t total = 0;
@@ -129,12 +153,8 @@ int disk_write_page(
 
     while (total < PAGE_SIZE) {
 
-        ssize_t result = pwrite(
-            dm->fd,
-            (const uint8_t *)buffer + total,
-            PAGE_SIZE - total,
-            offset + (off_t)total
-        );
+        ssize_t result = pwrite(dm->fd, (const uint8_t *)buffer + total, PAGE_SIZE - total,
+                                offset + (off_t)total);
 
         if (result == -1) {
             if (errno == EINTR) {
@@ -158,10 +178,7 @@ int disk_write_page(
 /*
  * ファイル末尾に新規ページを追加する。
  */
-int disk_allocate_page(
-    DiskManager *dm,
-    PageId *page_id
-)
+int disk_allocate_page(DiskManager *dm, PageId *page_id)
 {
     uint32_t page_count;
 
@@ -174,13 +191,19 @@ int disk_allocate_page(
         return -1;
     }
 
-    off_t new_size =
-        ((off_t)page_count + 1) * PAGE_SIZE;
+    off_t new_size = ((off_t)page_count + 1) * PAGE_SIZE;
 
     if (ftruncate(dm->fd, new_size) == -1) {
         return -1;
     }
 
+    Page page;
+    page_init(&page, page_count);
+    if (disk_write_page(dm, page_count, &page)) {
+        ftruncate(dm->fd, new_size - PAGE_SIZE);
+        return -1;
+    }
+    dm->page_count = page_count + 1;
     *page_id = page_count;
 
     return 0;
@@ -191,5 +214,9 @@ int disk_allocate_page(
  */
 int disk_sync(DiskManager *dm)
 {
+    FileHeader h = {DB_MAGIC,    DB_VERSION,    PAGE_SIZE,      dm->page_count,
+                    dm->catalog, dm->free_head, dm->next_table, {0}};
+    if (buffer_flush(dm) || disk_write_page(dm, 0, &h))
+        return -1;
     return fsync(dm->fd);
 }

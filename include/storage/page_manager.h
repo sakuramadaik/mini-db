@@ -1,54 +1,38 @@
-#ifndef PAGE_MANAGER_H
-#define PAGE_MANAGER_H
-
-#include <stdint.h>
-
+#pragma once
 #include "storage/disk_manager.h"
-
-#define PAGE_HEADER_SIZE 8
-#define SLOT_SIZE 9
-
-#define MAX_SLOTS \
-    ((PAGE_SIZE - PAGE_HEADER_SIZE) / SLOT_SIZE)
-
-typedef struct {
-    uint32_t id;
-    uint32_t code;
-} Record;
-
-typedef struct {
-    uint8_t data[PAGE_SIZE];
-} Page;
+#include <stdbool.h>
 
 typedef uint16_t SlotId;
-
-void page_init(Page *page, PageId page_id);
-
-PageId page_get_id(const Page *page);
-
-uint32_t page_get_record_count(const Page *page);
-
-int page_insert(
-    Page *page,
-    const Record *record,
-    SlotId *slot_id
-);
-
-int page_read(
-    const Page *page,
-    SlotId slot_id,
-    Record *record
-);
-
-int page_update(
-    Page *page,
-    SlotId slot_id,
-    const Record *record
-);
-
-int page_delete(
-    Page *page,
-    SlotId slot_id
-);
-
-#endif
+typedef struct {
+    PageId page_id;
+    SlotId slot_id;
+} RecordId;
+typedef struct {
+    uint32_t id, code;
+} Record;
+enum PageType { FREE_PAGE = 1, CATALOG_PAGE, HEAP_PAGE, LEAF_PAGE, BRANCH_PAGE };
+typedef struct {
+    PageId id, owner, prev, next;
+    uint16_t type, count, lower, upper;
+} PageHeader;
+#define PAGE_HEADER_SIZE sizeof(PageHeader)
+#define PAYLOAD (PAGE_SIZE - PAGE_HEADER_SIZE)
+typedef struct {
+    PageHeader h;
+    uint8_t data[PAYLOAD];
+} Page;
+_Static_assert(sizeof(Page) == PAGE_SIZE && PAGE_HEADER_SIZE == 24, "page format");
+typedef struct {
+    uint16_t size;
+    uint8_t bytes[PAYLOAD];
+} Tuple;
+void page_init(Page *, PageId);
+PageId page_get_id(const Page *);
+uint32_t page_get_record_count(const Page *);
+int page_add(Page *, const Tuple *, SlotId *);
+int page_get(const Page *, SlotId, Tuple *);
+int page_replace(Page *, SlotId, const Tuple *);
+int page_delete(Page *, SlotId);
+int page_insert(Page *, const Record *, SlotId *);
+int page_read(const Page *, SlotId, Record *);
+int page_update(Page *, SlotId, const Record *);

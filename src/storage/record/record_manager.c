@@ -1,304 +1,88 @@
 #include "storage/record_manager.h"
+#include "storage/heap_manager.h"
 
-/*
- * Record Managerを初期化する。
- */
-void record_manager_init(
-    RecordManager *rm,
-    DiskManager *disk
-)
+int table_find(Table t, uint32_t key, RecordId *r)
 {
-    rm->disk = disk;
+    TableInfo m;
+    if (catalog_info(t, &m))
+        return -1;
+    return index_find(t.disk, &m, key, r);
 }
 
-/*
- * 主キーを指定してレコードの格納位置を検索する。
- *
- * 現段階では全ページ・全スロットを走査する。
- */
-int record_find(
-    RecordManager *rm,
-    uint32_t id,
-    RecordId *rid
-)
+int table_read(Table t, RecordId r, Tuple *out)
 {
-    uint32_t page_count;
-
-    if (disk_get_page_count(
-            rm->disk,
-            &page_count
-        ) == -1) {
-
-        return RECORD_ERROR;
-    }
-
-    Page page;
-    Record record;
-
-    for (PageId p = 0; p < page_count; p++) {
-
-        if (disk_read_page(
-                rm->disk,
-                p,
-                page.data
-            ) == -1) {
-
-            return RECORD_ERROR;
-        }
-
-        for (SlotId s = 0; s < MAX_SLOTS; s++) {
-
-            if (page_read(&page, s, &record) != 0) {
-                continue;
-            }
-
-            if (record.id == id) {
-
-                rid->page_id = p;
-                rid->slot_id = s;
-
-                return RECORD_OK;
-            }
-        }
-    }
-
-    return RECORD_NOT_FOUND;
+    TableInfo m;
+    if (catalog_info(t, &m))
+        return -1;
+    return heap_read(t.disk, &m, r, out);
 }
 
-/*
- * レコードを追加する。
- */
-int record_insert(
-    RecordManager *rm,
-    const Record *record,
-    RecordId *rid
-)
+int table_range(Table t, uint32_t lo, uint32_t hi, RangeVisit visit, void *ctx)
 {
-    RecordId existing;
-
-    /* 主キーの重複確認 */
-    int result = record_find(
-        rm,
-        record->id,
-        &existing
-    );
-
-    if (result == RECORD_OK) {
-        return RECORD_DUPLICATE;
-    }
-
-    if (result != RECORD_NOT_FOUND) {
-        return RECORD_ERROR;
-    }
-
-    uint32_t page_count;
-
-    if (disk_get_page_count(
-            rm->disk,
-            &page_count
-        ) == -1) {
-
-        return RECORD_ERROR;
-    }
-
-    Page page;
-    SlotId slot_id;
-
-    /* 既存ページから空き領域を探索する */
-    for (PageId p = 0; p < page_count; p++) {
-
-        if (disk_read_page(
-                rm->disk,
-                p,
-                page.data
-            ) == -1) {
-
-            return RECORD_ERROR;
-        }
-
-        if (page_insert(
-                &page,
-                record,
-                &slot_id
-            ) == 0) {
-
-            if (disk_write_page(
-                    rm->disk,
-                    p,
-                    page.data
-                ) == -1) {
-
-                return RECORD_ERROR;
-            }
-
-            rid->page_id = p;
-            rid->slot_id = slot_id;
-
-            return RECORD_OK;
-        }
-    }
-
-    /* 空き領域がなければ新規ページを割り当てる */
-    PageId new_page_id;
-
-    if (disk_allocate_page(
-            rm->disk,
-            &new_page_id
-        ) == -1) {
-
-        return RECORD_ERROR;
-    }
-
-    page_init(&page, new_page_id);
-
-    if (page_insert(
-            &page,
-            record,
-            &slot_id
-        ) != 0) {
-
-        return RECORD_ERROR;
-    }
-
-    if (disk_write_page(
-            rm->disk,
-            new_page_id,
-            page.data
-        ) == -1) {
-
-        return RECORD_ERROR;
-    }
-
-    rid->page_id = new_page_id;
-    rid->slot_id = slot_id;
-
-    return RECORD_OK;
+    TableInfo m;
+    if (!visit || catalog_info(t, &m))
+        return -1;
+    return index_range(t.disk, &m, lo, hi, visit, ctx);
 }
 
-/*
- * RIDを指定してレコードを取得する。
- */
-int record_read(
-    RecordManager *rm,
-    RecordId rid,
-    Record *record
-)
+int table_insert(Table t, const Value *v, size_t count, RecordId *r)
 {
-    Page page;
-
-    if (disk_read_page(
-            rm->disk,
-            rid.page_id,
-            page.data
-        ) == -1) {
-
-        return RECORD_ERROR;
+    TableInfo m;
+    Tuple row;
+    DiskManager *d = t.disk;
+    if (!r || catalog_info(t, &m) || tuple_encode(&m.schema, v, count, &row))
+        return -1;
+    uint32_t key = v[schema_key(&m.schema)].integer;
+    RecordId other;
+    int rc = index_find(d, &m, key, &other);
+    if (rc != RECORD_NOT_FOUND)
+        return rc ? rc : RECORD_DUPLICATE;
+    if (heap_insert(d, &m, &row, r))
+        return -1;
+    if (index_insert(d, &m, key, *r)) {
+        heap_delete(d, &m, *r);
+        return -1;
     }
-
-    return page_read(
-        &page,
-        rid.slot_id,
-        record
-    );
+    return catalog_save(t, &m);
 }
 
-/*
- * 主キーを指定してCodeを更新する。
- */
-int record_update(
-    RecordManager *rm,
-    uint32_t id,
-    uint32_t new_code
-)
+int table_update(Table t, uint32_t key, const Value *v, size_t count)
 {
-    RecordId rid;
-
-    int result = record_find(rm, id, &rid);
-
-    if (result != RECORD_OK) {
-        return result;
+    TableInfo m;
+    Tuple row;
+    DiskManager *d = t.disk;
+    if (catalog_info(t, &m) || tuple_encode(&m.schema, v, count, &row) ||
+        v[schema_key(&m.schema)].integer != key)
+        return -1;
+    RecordId old, fresh;
+    int rc = index_find(d, &m, key, &old);
+    if (rc)
+        return rc;
+    rc = heap_replace(d, &m, old, &row);
+    if (rc <= 0)
+        return rc;
+    // A growing row may need a different page. Install the new RID before freeing the old one.
+    if (heap_insert(d, &m, &row, &fresh))
+        return -1;
+    if (index_relocate(d, &m, key, fresh)) {
+        heap_delete(d, &m, fresh);
+        return -1;
     }
-
-    Page page;
-
-    if (disk_read_page(
-            rm->disk,
-            rid.page_id,
-            page.data
-        ) == -1) {
-
-        return RECORD_ERROR;
-    }
-
-    Record record = {
-        .id = id,
-        .code = new_code
-    };
-
-    if (page_update(
-            &page,
-            rid.slot_id,
-            &record
-        ) != 0) {
-
-        return RECORD_ERROR;
-    }
-
-    if (disk_write_page(
-            rm->disk,
-            rid.page_id,
-            page.data
-        ) == -1) {
-
-        return RECORD_ERROR;
-    }
-
-    return RECORD_OK;
+    if (heap_delete(d, &m, old))
+        return -1;
+    return catalog_save(t, &m);
 }
 
-/*
- * 主キーを指定してレコードを削除する。
- */
-int record_delete(
-    RecordManager *rm,
-    uint32_t id
-)
+int table_delete(Table t, uint32_t key)
 {
-    RecordId rid;
-
-    int result = record_find(rm, id, &rid);
-
-    if (result != RECORD_OK) {
-        return result;
-    }
-
-    Page page;
-
-    if (disk_read_page(
-            rm->disk,
-            rid.page_id,
-            page.data
-        ) == -1) {
-
-        return RECORD_ERROR;
-    }
-
-    if (page_delete(
-            &page,
-            rid.slot_id
-        ) != 0) {
-
-        return RECORD_ERROR;
-    }
-
-    if (disk_write_page(
-            rm->disk,
-            rid.page_id,
-            page.data
-        ) == -1) {
-
-        return RECORD_ERROR;
-    }
-
-    return RECORD_OK;
+    TableInfo m;
+    RecordId r;
+    if (catalog_info(t, &m))
+        return -1;
+    int rc = index_find(t.disk, &m, key, &r);
+    if (rc)
+        return rc;
+    if (index_remove(t.disk, &m, key) || heap_delete(t.disk, &m, r))
+        return -1;
+    return catalog_save(t, &m);
 }
