@@ -1,89 +1,76 @@
-#include <stdio.h>
+#define _POSIX_C_SOURCE 200809L
 #include <assert.h>
-#include <errno.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <unistd.h>
 
-#include "storage/disk_manager.h"
-#include "storage/page_manager.h"
 #include "storage/record_manager.h"
 
-#define TEST_DB_PATH "tests/data/test.db"
+static const Schema schema = {
+    .column_count = 2,
+    .columns = {
+        {.name = "id", .type = TYPE_INT, .primary_key = true},
+        {.name = "code", .type = TYPE_INT},
+    },
+};
+
+static void check_row(Table table, uint32_t id, uint32_t code)
+{
+    RecordId rid;
+    Tuple row;
+    Value values[2];
+    assert(table_find(table, id, &rid) == RECORD_OK);
+    assert(table_read(table, rid, &row) == RECORD_OK);
+    assert(tuple_decode(&schema, &row, values, 2) == 0);
+    assert(values[0].integer == id);
+    assert(values[1].integer == code);
+}
 
 int main(void)
 {
+    // 単独実行時も既存の DB を上書きしない。
+    char path[] = "storage-XXXXXX";
+    int fd = mkstemp(path);
+    assert(fd >= 0);
+    assert(close(fd) == 0);
+
     DiskManager disk;
-    RecordManager rm;
+    Table table;
     RecordId rid;
-    Record found;
-
-    /* テストデータの初期化 */
-    if (remove(TEST_DB_PATH) != 0 && errno != ENOENT) {
-        perror("remove");
-        return 1;
-    }
-
-    /* DBファイルの作成 */
-    assert(disk_open(&disk, TEST_DB_PATH) == 0);
-
-    record_manager_init(&rm, &disk);
-
-    /* INSERT */
-    Record record = {
-        .id = 100,
-        .code = 200
+    Value values[] = {
+        {.type = TYPE_INT, .integer = 100},
+        {.type = TYPE_INT, .integer = 200},
     };
 
-    assert(record_insert(&rm, &record, &rid) == RECORD_OK);
-    printf("[PASS] INSERT\n");
+    assert(disk_open(&disk, path) == 0);
+    assert(catalog_create(&disk, "items", &schema, &table) == RECORD_OK);
+    assert(table_insert(table, values, 2, &rid) == RECORD_OK);
+    puts("[PASS] INSERT");
 
-    /* SELECT */
-    assert(record_find(&rm, 100, &rid) == RECORD_OK);
-    assert(record_read(&rm, rid, &found) == RECORD_OK);
+    check_row(table, 100, 200);
+    puts("[PASS] SELECT");
 
-    assert(found.id == 100);
-    assert(found.code == 200);
+    assert(table_insert(table, values, 2, &rid) == RECORD_DUPLICATE);
+    puts("[PASS] DUPLICATE KEY");
 
-    printf("[PASS] SELECT\n");
+    values[1].integer = 300;
+    assert(table_update(table, 100, values, 2) == RECORD_OK);
+    check_row(table, 100, 300);
+    puts("[PASS] UPDATE");
 
-    /* 主キー重複 */
-    assert(record_insert(&rm, &record, &rid) == RECORD_DUPLICATE);
-
-    printf("[PASS] DUPLICATE KEY\n");
-
-    /* UPDATE */
-    assert(record_update(&rm, 100, 300) == RECORD_OK);
-
-    assert(record_find(&rm, 100, &rid) == RECORD_OK);
-    assert(record_read(&rm, rid, &found) == RECORD_OK);
-    assert(found.code == 300);
-
-    printf("[PASS] UPDATE\n");
-
-    /* 永続化・ファイルクローズ */
     assert(disk_sync(&disk) == 0);
     assert(disk_close(&disk) == 0);
+    assert(disk_open(&disk, path) == 0);
+    assert(catalog_open(&disk, "items", &table) == RECORD_OK);
+    check_row(table, 100, 300);
+    puts("[PASS] PERSISTENCE");
 
-    /* ファイルを再度開く */
-    assert(disk_open(&disk, TEST_DB_PATH) == 0);
+    assert(table_delete(table, 100) == RECORD_OK);
+    assert(table_find(table, 100, &rid) == RECORD_NOT_FOUND);
+    puts("[PASS] DELETE");
 
-    record_manager_init(&rm, &disk);
-
-    assert(record_find(&rm, 100, &rid) == RECORD_OK);
-    assert(record_read(&rm, rid, &found) == RECORD_OK);
-    assert(found.code == 300);
-
-    printf("[PASS] PERSISTENCE\n");
-
-    /* DELETE */
-    assert(record_delete(&rm, 100) == RECORD_OK);
-    assert(record_find(&rm, 100, &rid) == RECORD_NOT_FOUND);
-
-    printf("[PASS] DELETE\n");
-
-    /* 終了処理 */
     assert(disk_sync(&disk) == 0);
     assert(disk_close(&disk) == 0);
-
-    printf("\nAll tests passed.\n");
-
+    assert(remove(path) == 0);
     return 0;
 }

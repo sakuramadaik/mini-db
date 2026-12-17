@@ -2,7 +2,7 @@
 
 ## 使い方
 
-`make test` で旧 API の回帰テストと新 API の結合テストを実行する。各実行で一時ディレクトリを作成する。CLI からのテーブル操作は未接続。C からの使用例は [test_engine.c](../../tests/test_engine.c) にある。
+`make test` で[基本操作のテスト](../../tests/storage/test_storage.c)と結合テストを実行する。各実行で一時ディレクトリを作成する。CLI からのテーブル操作は未接続。C からの使用例は [test_engine.c](../../tests/test_engine.c) にある。
 
 1. `disk_open` で空ファイルを初期化するか、既存の v1 ファイルを開く。同じファイルは同時に複数開かない。
 2. `catalog_create` でテーブルを作成する。既存テーブルは `catalog_open` で取得し、`catalog_info` でスキーマを確認する。Table はファイルを閉じるまで有効。TableInfo は取得時点のコピー。
@@ -11,7 +11,7 @@
 5. `table_range` は閉区間を昇順に走査する。コールバック内でテーブルを変更しない。非ゼロの戻り値は呼び出し元にそのまま返る。
 6. `disk_sync` で書き戻しと fsync を行う。`disk_close` も同期する。いずれも戻り値を確認する。
 
-通常の成功は RECORD_OK (0)。検索対象なしは RECORD_NOT_FOUND、重複は RECORD_DUPLICATE、型違い・不正な入力・入出力失敗は RECORD_ERROR。旧 record_* API は専用の __default テーブルを利用する。この名前はアプリケーションで使用しない。
+通常の成功は RECORD_OK (0)。検索対象なしは RECORD_NOT_FOUND、重複は RECORD_DUPLICATE、型違い・不正な入力・入出力失敗は RECORD_ERROR。旧 API が作成した v1 形式のテーブルは、`catalog_open` に `__default` を指定して開ける。
 
 ## データ形式と責務
 

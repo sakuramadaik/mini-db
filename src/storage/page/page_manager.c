@@ -103,31 +103,3 @@ int page_delete(Page *p, SlotId i)
 {
     return page_replace(p, i, NULL);
 }
-
-static Tuple fixed(const Record *r)
-{
-    Tuple t = {.size = sizeof *r};
-    memcpy(t.bytes, r, sizeof *r);
-    return t;
-}
-
-int page_insert(Page *p, const Record *r, SlotId *i)
-{
-    Tuple t = fixed(r);
-    return page_add(p, &t, i) ? -1 : 0;
-}
-
-int page_update(Page *p, SlotId i, const Record *r)
-{
-    Tuple t = fixed(r);
-    return page_replace(p, i, &t) ? -1 : 0;
-}
-
-int page_read(const Page *p, SlotId i, Record *r)
-{
-    Tuple t;
-    if (page_get(p, i, &t) || t.size != sizeof *r)
-        return -1;
-    memcpy(r, t.bytes, t.size);
-    return 0;
-}

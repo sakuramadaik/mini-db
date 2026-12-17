@@ -23,14 +23,14 @@ info:
 	@echo $(HEADERS)
 
 STORAGE_SRCS := $(filter src/storage/%,$(SRCS))
-TESTS := $(patsubst tests/%.c,build/tests/%,$(wildcard tests/test_*.c))
+TESTS := $(patsubst tests/%.c,build/tests/%,$(shell find tests -type f -name 'test_*.c'))
 
 .PHONY: test
 test: $(TESTS)
-	@set -e; dir=$$(mktemp -d); mkdir -p "$$dir/tests/data"; \
+	@set -e; dir=$$(mktemp -d); \
 	for test in $(abspath $(TESTS)); do (cd "$$dir" && "$$test"); done; \
 	rm -rf "$$dir"
 
 build/tests/%: tests/%.c $(STORAGE_SRCS) $(HEADERS) Makefile
-	mkdir -p build/tests
+	mkdir -p $(@D)
 	$(CC) $(CFLAGS) -UNDEBUG $< $(STORAGE_SRCS) -o $@

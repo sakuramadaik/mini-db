@@ -7,9 +7,6 @@ typedef struct {
     PageId page_id;
     SlotId slot_id;
 } RecordId;
-typedef struct {
-    uint32_t id, code;
-} Record;
 enum PageType { FREE_PAGE = 1, CATALOG_PAGE, HEAP_PAGE, LEAF_PAGE, BRANCH_PAGE };
 typedef struct {
     PageId id, owner, prev, next;
@@ -33,6 +30,3 @@ int page_add(Page *, const Tuple *, SlotId *);
 int page_get(const Page *, SlotId, Tuple *);
 int page_replace(Page *, SlotId, const Tuple *);
 int page_delete(Page *, SlotId);
-int page_insert(Page *, const Record *, SlotId *);
-int page_read(const Page *, SlotId, Record *);
-int page_update(Page *, SlotId, const Record *);
