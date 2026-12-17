@@ -1,54 +1,161 @@
-# コンポーネント名
-disk_manager
+# Disk Manager
+
+[アーキテクチャ概要](../architecture.md) · [公開ヘッダー](../../include/storage/disk_manager.h) · [実装](../../src/storage/disk/disk_manager.c)
+
 ## 1. 目的・責務
-- DBファイルの作成・オープン・クローズを行う。
-- ページ単位でファイルの読み書きを行う。
-- ファイル内のページ数の取得および新規ページの割り当てを行う。
-- ファイルヘッダーの管理を行う。
-- メモリ上の変更内容を永続化する。
+
+Disk Manager は、DB ファイルを **1 ページ（4,096 バイト）単位**で扱う。呼び出し側はページ ID を指定するだけで、ファイル内の位置を計算せずに読み書きできる。
+
+- DB ファイルを作成・開閉し、ファイルヘッダーを初期化・検証する。
+- ページを読み書きし、総ページ数の取得やファイル末尾へのページ追加を行う。
+- 変更済みページとファイルヘッダーを書き出し、OS に永続化を要求する。
+
 ## 2. 関連コンポーネント
-コンポーネント	関係
-page_manager	新規ページ割り当て時にページを初期化する
-buffer_manager	ページの読み書きを依頼される。また、同期時にキャッシュの書き戻しを依頼する
+
+| コンポーネント | Disk Manager との関係 |
+| --- | --- |
+| [Page Manager](../../src/storage/page/page_manager.c) | Disk Manager がファイル末尾にページを追加するとき、`page_init` で新しいページを初期化する。 |
+| [Buffer Manager](../../src/storage/buffer/buffer_manager.c) | キャッシュにないページの読み込みや変更済みページの書き込みを Disk Manager に依頼する。同期時は Disk Manager から `buffer_flush` を呼び出す。 |
 
 ## 3. データ構造
-【PageId】
-uint32_t　ページID
-【DiskManager】
-fd	OSが開いたファイルを識別するファイルディスクリプタ
-pool	このDBファイルに対応するBuffer Managerへのポインタ
-catalog	カタログの先頭ページID
-free_head	空きページリストの先頭ページID
-page_count	ファイル内の総ページ数
-next_table	次に割り当てるテーブルID
-【FileHeader】
-magic	mini-dbのファイルであることを識別する
-version	ファイルフォーマットのバージョン
-size	ページサイズ
-count	総ページ数
-catalog	カタログの先頭ページID
-free_head	空きページリストの先頭ページID
-next_table	次に割り当てるテーブルID
-reserved	将来の拡張用領域
 
-## 4. 公開API
-【int disk_open(DiskManager *dm, const char *path);】
-	DBファイルを開き、管理情報とバッファを初期化する。ファイルが存在しなければ作成する
-【int disk_close(DiskManager *dm);】
-	変更内容を同期し、バッファを解放してファイルを閉じる
-【int disk_read_page(DiskManager *dm, PageId page_id, void *buffer);】
-指定したファイルを読み込む。ページIDを指定。メモリ上のbufferも指定する。
-【int disk_write_page(DiskManager *dm, PageId page_id, const void *buffer);】
-指定したファイルに書き込む。ページIDを指定。メモリ上のbufferも指定する。
-【int disk_get_page_count(DiskManager *dm, uint32_t *page_count); 】
-ファイル内のページ数をカウントする。
-【int disk_allocate_page(DiskManager *dm, PageId *page_id);】
-ファイルの末尾にページを追加する。
-【int disk_sync(DiskManager *dm);
-ファイルに書き込んだ内容を永続化する。
+### 3.1 PageId とファイル内の位置
+
+`PageId` は `uint32_t` で表す、0 から始まるページ番号。ページ 0 は DB 全体の管理情報を保存するファイルヘッダー専用で、総ページ数にも含める。
+
+```text
+ページ ID       0               1               2
+開始位置        0             4,096           8,192         12,288 バイト
+                |---------------|---------------|---------------|
+配置例          | FileHeader    | Catalog       | Heap          |
+                |---------------|---------------|---------------|
+```
+
+開始位置は `page_id × PAGE_SIZE` で求める。例えばページ 2 は、ファイル先頭から 8,192 バイト進んだ位置で始まる。ページ 1 以降の用途は割り当て順によって変わる。
+
+### 3.2 DiskManager と FileHeader
+
+`DiskManager` はファイルを開いている間に使うメモリ上の管理情報。再び開いたときに必要な情報は、同期時に `FileHeader` へ保存する。保存形式を扱うのは Disk Manager 内部だけなので、`FileHeader` は `disk_manager.c` 内で定義する。
+
+| メモリ上の DiskManager | ページ 0 の FileHeader | 用途 |
+| --- | --- | --- |
+| `fd` | — | OS が開いたファイルを識別するファイルディスクリプタ |
+| `pool` | — | この DB のページをキャッシュする Buffer Manager へのポインタ |
+| `catalog` | `catalog` | テーブル定義をたどるための先頭ページ ID |
+| `free_head` | `free_head` | 再利用できる空きページのリストの先頭 ID |
+| `page_count` | `count` | 総ページ数。オープン時はファイルサイズから求めた値と照合する |
+| `next_table` | `next_table` | 次に割り当てるテーブル ID |
+| — | `magic` | mini-db のファイルを識別する値 |
+| — | `version` | ファイル形式のバージョン |
+| — | `size` | 1 ページのバイト数 |
+| — | `reserved` | 将来の拡張用に確保した領域 |
+
+`fd` と `pool` は開くたびに取得する。`catalog` と `free_head` の値が 0 のときは、対応するリストが空であることを示す。
+
+## 4. 公開 API
+
+全関数の第 1 引数は `DiskManager *dm`。戻り値は成功時に `0`、失敗時に `-1`。取得したページ数やページ ID は、呼び出し側が渡したポインタの先に書き込む。
+
+| 呼び出し例 | 動作 |
+| --- | --- |
+| `disk_open(&dm, path)` | ファイルを開き、管理情報とキャッシュを準備する。ファイルがなければ作成する。 |
+| `disk_close(&dm)` | 同期を試み、キャッシュを解放してファイルを閉じる。 |
+| `disk_read_page(&dm, id, buf)` | 指定ページから `buf` へ 1 ページ分を読み込む。 |
+| `disk_write_page(&dm, id, buf)` | `buf` から既存の指定ページへ 1 ページ分を書き込む。 |
+| `disk_get_page_count(&dm, &count)` | ファイルサイズから算出した総ページ数を `count` に格納する。 |
+| `disk_allocate_page(&dm, &id)` | 末尾にページを追加し、割り当てたページ ID を `id` に格納する。 |
+| `disk_sync(&dm)` | キャッシュとヘッダーの変更をファイルに反映し、OS に同期を要求する。 |
 
 ## 5. 処理フロー
 
+### 5.1 ファイルを開く
+
+`disk_open` はファイルのサイズを確認し、空なら初期化し、データがあればヘッダーを検証する。
+
+```mermaid
+flowchart TD
+    A["ファイルを開く。なければ作成"] --> B["キャッシュを確保し、総ページ数を取得"]
+    B --> C{"総ページ数は 0 か"}
+    C -->|はい| D["管理情報を初期化し、ページ 0 を確保"]
+    D --> E["disk_sync で初期ヘッダーを保存"]
+    C -->|いいえ| F["ページ 0 を読み込む"]
+    F --> G{"形式と管理情報は妥当か"}
+    G -->|はい| H["管理情報をメモリに復元"]
+    G -->|いいえ| I["キャッシュを解放し、ファイルを閉じて失敗"]
+    E --> J["利用開始"]
+    H --> J
+```
+
+- **空ファイル**では `catalog = 0`、`free_head = 0`、`next_table = 1`、ページ 0 の確保後に `page_count = 1` とする。
+- **既存ファイル**では識別子・バージョン・ページサイズ・総ページ数の一致、各リストの先頭 ID が総ページ数未満であること、次のテーブル ID が 0 でないことを確認する。
+
+図ではメモリ確保や入出力の失敗を省略した。ファイルを開いた後に失敗した場合は、確保済みの資源を解放して `-1` を返す。
+
+### 5.2 ページを読み書きする
+
+```text
+読み込み  ファイルの指定位置 ── pread  ──▶ 呼び出し側の buf
+書き込み  ファイルの指定位置 ◀── pwrite ── 呼び出し側の buf
+```
+
+1. ページ ID から開始位置を求める。書き込み時は、指定 ID が総ページ数未満であることも確認する。
+2. 1 回の入出力で 4,096 バイトに届かなければ、処理済みの分だけ位置を進めて残りを転送する。
+3. シグナルによる中断（`EINTR`）は再試行する。途中で転送量が 0 になった場合や、ほかのエラーが起きた場合は失敗する。
+
+### 5.3 ページを追加する
+
+`buffer_new` は、空きページがあれば `free_head` から取り出して再利用する。空きがないときに `disk_allocate_page` を呼び出す。
+
+```text
+追加前   [ 0 ][ 1 ][ 2 ]        総ページ数 3
+追加後   [ 0 ][ 1 ][ 2 ][ 3 ]   総ページ数 4
+                          ↑
+                  新しい ID は追加前の総ページ数
+```
+
+1. `disk_get_page_count` で現在の総ページ数を取得する。
+2. `ftruncate` でファイルを 1 ページ分拡張する。
+3. `page_init` で初期化したページを書き込む。失敗した場合は元のサイズへの復元を試みる。
+4. 成功したら `dm->page_count` を更新し、新しい ID を呼び出し側に渡す。
+
+この時点でファイルは拡張済みだが、ページ 0 の `count` に新しい総ページ数が反映されるのは次の同期時となる。
+
+### 5.4 変更を同期して閉じる
+
+`disk_write_page` が成功しても、OS が書き込みを保留している場合がある。`disk_sync` は変更済みページとヘッダーを書き出した後、`fsync` で OS に永続化を要求する。
+
+```mermaid
+sequenceDiagram
+    participant App as 呼び出し元
+    participant DM as Disk Manager
+    participant BM as Buffer Manager
+    participant OS as OS
+    App->>DM: disk_close
+    DM->>DM: disk_sync でヘッダーを組み立てる
+    DM->>BM: buffer_flush
+    loop 変更済みページごと
+        BM->>DM: disk_write_page
+        DM->>OS: pwrite でページを書き込む
+    end
+    BM-->>DM: 書き戻し完了
+    DM->>OS: ページ 0 にヘッダーを書き込む
+    DM->>OS: fsync
+    OS-->>DM: 同期完了
+    DM->>DM: キャッシュを解放
+    DM->>OS: close
+    DM-->>App: 成功時は 0
+```
+
+図は正常終了時の流れ。`disk_sync` だけを呼ぶ場合は、同期後もファイルとキャッシュを使い続けられる。`disk_close` は同期に失敗しても解放とクローズを行い、`-1` を返す。
+
 ## 6. 制約・注意事項
 
+- 読み書き用の `buf` には少なくとも `PAGE_SIZE` バイトを確保する。ページ 0 はヘッダー専用とする。
+- 通常のページ操作には `buffer_load` と `buffer_store` を使う。直接ファイルを読み書きすると、キャッシュとファイルの内容が食い違うことがある。
+- ファイルサイズがページサイズの倍数でない場合や、総ページ数が `UINT32_MAX` を超える場合は開けない。
+- 同じ DB ファイルは同時に複数開かない。複数ページの更新途中で異常終了した場合の自動復旧には未対応。例えば、ページ追加後に同期せず終了すると、次回オープン時にページ数の不一致で失敗する場合がある。
+
 ## 7. 今後の改善点
+
+- **型の区別** — 現在は `page_count` と `next_table` も `PageId` 型。件数とテーブル ID を用途に合った型に分け、ページ ID との取り違えを減らす。
+- **依存関係の整理** — 現在は Disk Manager と Buffer Manager が互いを呼び出す。上位層でキャッシュの確保・同期・解放を管理する構成を検討する。
