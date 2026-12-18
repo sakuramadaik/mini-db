@@ -1,0 +1,54 @@
+# mini-db 作業ガイド
+
+C11 で実装する学習用 DBMS。全体像は [アーキテクチャ](docs/architecture.md)、
+保存形式と制約は [ストレージエンジン](docs/storage/engine.md) を参照する。
+
+## 処理を追う入口
+
+- CLI は [main.c](src/main.c) → [入力ループ](src/cli/cli.c) →
+  [Parser](src/cli/parser.c) → [Executor](src/cli/executor.c) の順に追う。
+  現在は `help` と `exit` に対応し、ストレージ層には未接続。
+- DB 操作は [基本操作テスト](tests/storage/test_storage.c) が最小の使用例。
+  `disk_open` で DB を開き、`catalog_create` または `catalog_open` でテーブルを取得する。
+- 行操作の窓口は [record_manager.h](include/storage/record_manager.h)。
+  以下は目的別に実装を読む順番。
+
+| 操作 | 主な関数 |
+| --- | --- |
+| 追加 | `table_insert` → `tuple_encode` → `index_find` → `heap_insert` → `index_insert` |
+| 主キー検索と取得 | `table_find` → `table_read` → `tuple_decode` |
+| 主キー範囲検索 | `table_range` → `index_range` |
+| 更新 | `table_update` → `heap_replace`。行が移動する場合は `index_relocate` も確認 |
+| 削除 | `table_delete` → `index_remove` → `heap_delete` |
+
+## ストレージの実装
+
+公開ヘッダーは [include/storage/](include/storage/) にある。
+型の追加時は [schema.h](include/storage/schema.h) と値の変換処理を合わせて確認する。
+
+| 調べたいこと | 実装 |
+| --- | --- |
+| テーブル定義とヒープ・索引の起点 | [catalog_manager.c](src/storage/catalog/catalog_manager.c) |
+| 行操作、索引とカタログの更新順序 | [record_manager.c](src/storage/record/record_manager.c) |
+| スキーマ検証、値とバイト列の変換 | [tuple.c](src/storage/record/tuple.c) |
+| B+ツリーの検索、分割、結合 | [bptree.c](src/storage/index/bptree.c) |
+| 格納先ページの探索とページ間のリンク | [heap_manager.c](src/storage/heap/heap_manager.c) |
+| ページ内のスロットと空き領域 | [page_manager.c](src/storage/page/page_manager.c) · [設計書](docs/storage/page.md) |
+| キャッシュ、書き戻し、空きページの再利用 | [buffer_manager.c](src/storage/buffer/buffer_manager.c) |
+| ファイルヘッダー、ページ入出力、同期 | [disk_manager.c](src/storage/disk/disk_manager.c) · [設計書](docs/storage/disk_manager.md) |
+
+[record.md](docs/storage/record.md) は旧形式の資料。現行の行操作は上記の実装とテストで確認する。
+
+## ビルドと検証
+
+Linux、GCC、GNU Make を使用。リポジトリのルートで実行する。
+
+```sh
+make
+make test
+printf 'help\nexit\n' | ./mini-db
+```
+
+- [Makefile](Makefile) は `tests/` 配下の `test_*.c` を検出し、一時ディレクトリで実行する。
+- [結合テスト](tests/test_engine.c) は複数テーブル、キャッシュ、索引、再オープン、ページ再利用を検証する。
+- ファイルの配置や主要な入口、検証手順を変更した際は、この案内も更新する。
