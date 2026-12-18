@@ -32,7 +32,14 @@
 | [アーキテクチャ概要](docs/architecture.md) | システム全体の構成、各コンポーネントの責務および相互関係 |
 | [CLIコマンド仕様](docs/cli.md) | 対話型CLIの操作方法、コマンド形式および動作仕様 |
 | [実装機能一覧](docs/features.md) | 実装予定の機能、実装状況および現在の対応範囲 |
-| [各コンポーネントの詳細]| ドキュメント内を参照 |
+| [ストレージ概要](docs/storage/engine.md) | 保存形式、使い方、制約 |
+
+### ストレージの詳細設計書
+
+- [Disk Manager](docs/storage/disk_manager.md) · [Page Manager](docs/storage/page.md) · [Record Manager](docs/storage/record.md)
+- [Buffer Manager](docs/storage/buffer_manager.md) · [Heap Manager](docs/storage/heap_manager.md)
+- [Schema](docs/storage/schema.md) · [Tuple](docs/storage/tuple.md) · [Catalog Manager](docs/storage/catalog_manager.md)
+- [B+ツリーインデックス](docs/storage/bptree.md)
 
 ## 開発状況
 

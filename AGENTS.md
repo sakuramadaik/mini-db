@@ -23,6 +23,8 @@ C11 で実装する学習用 DBMS。全体像は [アーキテクチャ](docs/ar
 
 ## ストレージの実装
 
+[README の設計書一覧](README.md) には学習用の下書きも含む。空欄は本人の記入用として残し、依頼に応じてレビュー・補足する。
+
 公開ヘッダーは [include/storage/](include/storage/) にある。
 型の追加時は [schema.h](include/storage/schema.h) と値の変換処理を合わせて確認する。
 
