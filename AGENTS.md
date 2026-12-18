@@ -37,7 +37,7 @@ C11 で実装する学習用 DBMS。全体像は [アーキテクチャ](docs/ar
 | キャッシュ、書き戻し、空きページの再利用 | [buffer_manager.c](src/storage/buffer/buffer_manager.c) |
 | ファイルヘッダー、ページ入出力、同期 | [disk_manager.c](src/storage/disk/disk_manager.c) · [設計書](docs/storage/disk_manager.md) |
 
-[record.md](docs/storage/record.md) は旧形式の資料。現行の行操作は上記の実装とテストで確認する。
+行操作の分担と更新時の行移動は [Record Manager の設計書](docs/storage/record.md) を参照する。
 
 ## ビルドと検証
 
