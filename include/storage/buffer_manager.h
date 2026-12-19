@@ -18,5 +18,4 @@ void buffer_unpin(BufferFrame *, bool dirty);
 int buffer_flush(DiskManager *);
 int buffer_load(DiskManager *, PageId, Page *);
 int buffer_store(DiskManager *, const Page *);
-int buffer_new(DiskManager *, uint16_t type, PageId owner, Page *);
-int buffer_free(DiskManager *, PageId);
+bool buffer_can_replace(const DiskManager *disk);

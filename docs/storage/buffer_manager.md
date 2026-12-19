@@ -8,16 +8,14 @@ Buffer Manager は DB ファイルのページをメモリに保持し、同じ�
 
 - 使用中のフレームを追い出しから保護し、再利用するフレームを選ぶ。
 - 変更済みで書き戻しが必要なページ（Dirty Page）を管理し、追い出し時や同期時に書き戻す。
-- DB ファイル内のページを確保・解放し、解放済みページを再利用する。
 
 ## 2. 関連コンポーネント
 
 | 呼び出し元 → 呼び出し先 | 処理 |
 | --- | --- |
-| Heap Manager・Catalog Manager・B+ツリー → Buffer Manager | ページの取得、変更の反映、確保などを依頼する |
-| Buffer Manager → [Page Manager](page.md) | 確保・解放時に `page_init` でページを初期化する |
-| Buffer Manager → [Disk Manager](disk_manager.md) | ページの読み書きやファイル末尾へのページ追加を依頼する |
-| Disk Manager → Buffer Manager | `disk_sync` から `buffer_flush` を呼び、変更済みページを書き戻す |
+| Heap Manager・Catalog Manager・B+ツリー → Buffer Manager | ページの取得、変更の反映などを依頼する |
+| Buffer Manager → [Disk Manager](disk_manager.md) | ページの読み書きを依頼する |
+| [Database Manager](foundation.md) → Buffer Manager | `disk_sync` から `buffer_flush` を呼び、変更済みページを書き戻す |
 
 例えば行の追加時は、Heap Manager が `buffer_load` でページを取得し、Page Manager の `page_add` でそのコピーを変更してから、`buffer_store` でキャッシュに反映する。
 
@@ -34,7 +32,7 @@ Buffer Manager は DB ファイルのページをメモリに保持し、同じ�
 
 ### 3.2 BufferManager（DB ファイルごとのキャッシュ）
 
-`disk_open` で確保し、`DiskManager.pool` から参照する。`disk_close` で解放する。
+Database 内または互換 API の disk_open で確保し、`DiskManager.pool` から参照する。`disk_close` で解放する。
 
 | メンバ | 意味 |
 | --- | --- |
@@ -55,8 +53,9 @@ Buffer Manager は DB ファイルのページをメモリに保持し、同じ�
 | `buffer_flush(d)` | 変更済みページをまとめて書き戻す | 成功時 0、失敗時 -1 |
 | `buffer_load(d, id, &page)` | キャッシュから呼び出し元の `page` にコピーする | 同上 |
 | `buffer_store(d, &page)` | `page.h.id` に対応するフレームにコピーし、Dirty にする | 同上 |
-| `buffer_new(d, type, owner, &page)` | 指定した種別と所有テーブル ID でページを確保し、初期化した内容を返す | 同上 |
-| `buffer_free(d, id)` | ページの内容を初期化し、空きページリストに戻す | 同上 |
+| `buffer_can_replace(d)` | pin されていないフレームがあるか調べる | 真偽値 |
+
+ページの確保・解放は [Page Allocator](foundation.md) が担当する。
 
 ## 5. 処理フロー
 
@@ -119,33 +118,12 @@ buffer_store  フレーム内の Page ◀──コピー── 呼び出し元�
 
 どちらも内部で pin し、コピー後に unpin する。`buffer_load` で得たコピーを編集しただけではキャッシュは変わらない。`buffer_store` が成功するとキャッシュが更新され、Dirty になる。
 
-### 5.5 ページの確保（buffer_new）
-
-1. 空きページリストの先頭を示す `d->free_head` を調べる。
-2. 先頭 ID が 0 以外ならそのページを読み、`FREE_PAGE` であることを確認してリストから取り出す。0 なら `disk_allocate_page` でファイル末尾にページを追加する。
-3. どちらの場合も `page_init` で初期化し、`type` と `owner` を設定して `buffer_store` で反映する。
-
-### 5.6 ページの解放（buffer_free）
-
-1. 対象を pin する。自分の取得分を含めて `pins != 1` の場合、または既に `FREE_PAGE` の場合は、今回の pin を解除して失敗する。
-2. ページを初期化し、種別を `FREE_PAGE` に変更する。
-3. 以前の先頭 ID をページの `next` に入れ、`free_head` を解放したページの ID に更新する。
-4. `buffer_unpin(f, true)` で書き戻し対象にする。
-
-```text
-ページ 5 の解放前   free_head → 3 → 8 → 0
-解放後              free_head → 5 → 3 → 8 → 0
-次の確保後          free_head → 3 → 8 → 0   （5 を再利用）
-```
-
 ## 6. 制約・注意事項
 
 - **全フレームが使用中でもヒットは成功する。** ミスした場合は入れ替え先がないため、`buffer_pin` は待機せず `NULL` を返す。
 - unpin 後は取得したポインタを使い続けない。同じフレームに別のページが読み込まれる可能性がある。
 - pin が防ぐのは追い出し。`buffer_flush` は使用中でも Dirty なら書き戻す。pin に排他制御の機能はない。
-- `buffer_free` は DB 内のページを再利用可能にする。ファイルサイズは縮小しない。呼び出し側は不要になったページだけを解放し、参照やリンクの整合性を管理する。
 
 ## 7. 今後の改善点
 
-- ページの確保・解放と空きページリストの管理を Page Allocator に分離する案を検討する。
-- 使用中のデータページに残る空き容量を管理する Free Space Manager を検討する。Heap Manager が挿入先を探す際に、候補ページを絞り込むために使う。
+- フレーム数を増やす場合はページ ID からフレームを検索するコストを計測する。

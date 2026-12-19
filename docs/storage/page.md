@@ -14,7 +14,7 @@ Page Manager は、メモリ上の **1 ページ内で、各行をどこに何�
 | --- | --- |
 | [Record Manager](../../src/storage/record/record_manager.c) | 列の値を `Tuple` に変換し、Heap Manager に格納を依頼する。索引には行の保存位置を登録する。 |
 | [Heap Manager](../../src/storage/heap/heap_manager.c) | テーブル内の格納先ページを選び、Page Manager に行の操作を依頼する。変更後のページを Buffer Manager に渡す。 |
-| [Disk Manager](disk_manager.md) / [Buffer Manager](../../src/storage/buffer/buffer_manager.c) | ページの確保時などに `page_init` を呼ぶ。ファイルへの入出力とキャッシュ管理をそれぞれ担当する。 |
+| [Disk Manager](disk_manager.md) / [Page Allocator](foundation.md) | ページの確保時などに `page_init` を呼ぶ。ファイルへの入出力とページ割り当てをそれぞれ担当する。 |
 
 ## 3. データ構造
 
@@ -74,7 +74,9 @@ Page Manager は、メモリ上の **1 ページ内で、各行をどこに何�
 | `page_replace(&page, sid, &row)` | スロット番号を維持して行を置き換える。 |
 | `page_delete(&page, sid)` | 行を削除し、スロットを再利用可能にする。 |
 
-行操作の 4 関数は成功時に `0`、不正なページや使用できないスロットなどのエラー時に `-1` を返す。`page_add` と `page_replace` は容量不足を `1` で知らせる。
+`page_insert_capacity` は追加できる最大バイト数を返す。`page_next` は空きスロットを飛ばし、取得時 0、終端 1、異常時 -1 を返す。
+
+追加・取得・置換・削除の 4 関数は成功時に `0`、不正なページや使用できないスロットなどのエラー時に `-1` を返す。`page_add` と `page_replace` は容量不足を `1` で知らせる。
 
 ## 5. 処理フロー
 
@@ -125,5 +127,5 @@ A を削除すると B の開始位置は 4,040 から 4,060 に移るが、B �
 
 ## 7. 今後の改善点
 
-- 空きスロットの有無も考慮して、追加可能な行の最大サイズを返す API を検討する。将来の空き容量管理にも利用できる。
+- 空きスロットの探索コストを計測する。
 - 更新・削除のたびに他の行をコピーするコストを計測し、同じ長さの行をその場で更新する方法を検討する。

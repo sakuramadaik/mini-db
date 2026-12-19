@@ -7,8 +7,8 @@
 #include <unistd.h>
 #include <sys/stat.h>
 #include <errno.h>
-#include <stdlib.h>
-#include "storage/buffer_manager.h"
+#include "file_io.h"
+#include "storage/page_manager.h"
 
 #define DB_MAGIC 0x3142444d
 #define DB_VERSION 1
@@ -22,7 +22,7 @@ _Static_assert(sizeof(FileHeader) == PAGE_SIZE, "file format");
  * データファイルを開く。
  * 存在しない場合は新規作成する。
  */
-int disk_open(DiskManager *dm, const char *path)
+int file_open_db(DiskManager *dm, const char *path)
 {
     dm->fd = open(path, O_RDWR | O_CREAT, 0644);
 
@@ -30,8 +30,7 @@ int disk_open(DiskManager *dm, const char *path)
         return -1;
     }
 
-    dm->pool = calloc(1, sizeof(BufferManager));
-    if (!dm->pool || disk_get_page_count(dm, &dm->page_count))
+    if (disk_get_page_count(dm, &dm->page_count))
         goto fail;
     if (!dm->page_count) {
         dm->catalog = dm->free_head = 0;
@@ -39,7 +38,7 @@ int disk_open(DiskManager *dm, const char *path)
         if (ftruncate(dm->fd, PAGE_SIZE))
             goto fail;
         dm->page_count = 1;
-        if (disk_sync(dm))
+        if (file_sync_db(dm))
             goto fail;
     } else {
         FileHeader h;
@@ -57,17 +56,14 @@ int disk_open(DiskManager *dm, const char *path)
     }
     return 0;
 fail:
-    free(dm->pool);
     close(dm->fd);
     dm->fd = -1;
     return -1;
 }
 
-int disk_close(DiskManager *dm)
+int file_close_db(DiskManager *dm)
 {
-    int status = disk_sync(dm);
-    free(dm->pool);
-    dm->pool = NULL;
+    int status = 0;
     if (close(dm->fd))
         status = -1;
     dm->fd = -1;
@@ -212,11 +208,11 @@ int disk_allocate_page(DiskManager *dm, PageId *page_id)
 /*
  * OSにファイルの永続化を要求する。
  */
-int disk_sync(DiskManager *dm)
+int file_sync_db(DiskManager *dm)
 {
     FileHeader h = {DB_MAGIC,    DB_VERSION,    PAGE_SIZE,      dm->page_count,
                     dm->catalog, dm->free_head, dm->next_table, {0}};
-    if (buffer_flush(dm) || disk_write_page(dm, 0, &h))
+    if (disk_write_page(dm, 0, &h))
         return -1;
     return fsync(dm->fd);
 }

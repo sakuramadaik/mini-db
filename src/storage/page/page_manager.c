@@ -14,7 +14,7 @@ PageId page_get_id(const Page *p)
     return p->h.id;
 }
 
-_Static_assert(sizeof(Slot) == 4, "slot format");
+_Static_assert(sizeof(Slot) == SLOT_BYTES, "slot format");
 static Slot slot(const Page *p, SlotId i)
 {
     Slot s;
@@ -102,4 +102,27 @@ int page_replace(Page *p, SlotId i, const Tuple *t)
 int page_delete(Page *p, SlotId i)
 {
     return page_replace(p, i, NULL);
+}
+
+int page_insert_capacity(const Page *p)
+{
+    if (!valid(p))
+        return -1;
+    int bytes = p->h.upper - p->h.lower;
+    for (SlotId i = 0; i < p->h.count; i++)
+        if (!slot(p, i).size)
+            return bytes;
+    return bytes > (int)sizeof(Slot) ? bytes - (int)sizeof(Slot) : 0;
+}
+
+int page_next(const Page *p, SlotId *cursor, Tuple *row)
+{
+    if (!valid(p))
+        return -1;
+    while (*cursor < p->h.count) {
+        SlotId i = (*cursor)++;
+        if (slot(p, i).size)
+            return page_get(p, i, row);
+    }
+    return 1;
 }

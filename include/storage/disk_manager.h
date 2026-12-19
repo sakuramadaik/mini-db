@@ -10,6 +10,8 @@ typedef uint32_t PageId;
 typedef struct {
     int fd;
     struct BufferManager *pool;
+    struct FreeSpaceManager *fsm;
+    int owns_runtime;
     PageId catalog, free_head, page_count, next_table;
 } DiskManager;
 

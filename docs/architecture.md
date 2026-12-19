@@ -11,6 +11,10 @@ mini-db は、複数のテーブルを 1 つの DB ファイルに保存する�
 
 | コンポーネント | 役割 |
 | --- | --- |
+| [Database Manager](storage/foundation.md) | ファイル、キャッシュ、FSM の初期化・同期・終了 |
+| [Page Allocator](../src/storage/allocator/page_allocator.c) | ページ単位の確保と解放 |
+| [Free Space Manager](../src/storage/fsm/free_space_manager.c) | ヒープ内の挿入候補を空き容量で検索 |
+| [Table Scan](../src/storage/scan/table_scan.c) | ヒープ順の全件走査 |
 | [Catalog Manager](../src/storage/catalog/catalog_manager.c) | テーブル名、列定義、データと索引の起点を管理する |
 | [Record Manager](../src/storage/record/record_manager.c) | 行の操作を受け付け、データと索引を一緒に更新する |
 | [Schema / Tuple](../src/storage/record/tuple.c) | 列定義に従って値の配列と保存用のバイト列を相互変換する |

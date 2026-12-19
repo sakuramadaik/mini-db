@@ -1,3 +1,4 @@
+#include "storage/page_allocator.h"
 #include "storage/catalog_manager.h"
 #include "storage/buffer_manager.h"
 #include <string.h>
@@ -58,7 +59,7 @@ int catalog_create(DiskManager *d, const char *name, const Schema *s, Table *t)
     if (rc != RECORD_NOT_FOUND || schema_key(s) < 0 || d->next_table == UINT32_MAX)
         return -1;
     Page p;
-    if (buffer_new(d, CATALOG_PAGE, d->next_table, &p))
+    if (page_allocate(d, CATALOG_PAGE, d->next_table, &p))
         return -1;
     TableInfo m = {.id = d->next_table};
     m.schema.column_count = s->column_count;

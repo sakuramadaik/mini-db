@@ -70,34 +70,10 @@ int buffer_store(DiskManager *d, const Page *p)
     return 0;
 }
 
-int buffer_new(DiskManager *d, uint16_t type, PageId owner, Page *p)
+bool buffer_can_replace(const DiskManager *d)
 {
-    PageId id = d->free_head;
-    if (id) {
-        if (buffer_load(d, id, p) || p->h.type != FREE_PAGE)
-            return -1;
-        d->free_head = p->h.next;
-    } else if (disk_allocate_page(d, &id))
-        return -1;
-    page_init(p, id);
-    p->h.type = type;
-    p->h.owner = owner;
-    return buffer_store(d, p);
-}
-
-int buffer_free(DiskManager *d, PageId id)
-{
-    BufferFrame *f = buffer_pin(d, id);
-    if (!f)
-        return -1;
-    if (f->pins != 1 || f->page.h.type == FREE_PAGE) {
-        buffer_unpin(f, false);
-        return -1;
-    }
-    page_init(&f->page, id);
-    f->page.h.type = FREE_PAGE;
-    f->page.h.next = d->free_head;
-    d->free_head = id;
-    buffer_unpin(f, true);
-    return 0;
+    for (size_t i = 0; i < BUFFER_FRAMES; i++)
+        if (!d->pool->frames[i].pins)
+            return true;
+    return false;
 }

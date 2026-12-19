@@ -15,7 +15,7 @@ Disk Manager は、DB ファイルを **1 ページ（4,096 バイト）単位**
 | コンポーネント | Disk Manager との関係 |
 | --- | --- |
 | [Page Manager](../../src/storage/page/page_manager.c) | Disk Manager がファイル末尾にページを追加するとき、`page_init` で新しいページを初期化する。 |
-| [Buffer Manager](../../src/storage/buffer/buffer_manager.c) | キャッシュにないページの読み込みや変更済みページの書き込みを Disk Manager に依頼する。同期時は Disk Manager から `buffer_flush` を呼び出す。 |
+| [Buffer Manager](../../src/storage/buffer/buffer_manager.c) | キャッシュにないページの読み込みや変更済みページの書き込みを Disk Manager に依頼する。同期時は [Database Manager](foundation.md) から `buffer_flush` を呼び出す。 |
 
 ## 3. データ構造
 
@@ -40,6 +40,7 @@ Disk Manager は、DB ファイルを **1 ページ（4,096 バイト）単位**
 | メモリ上の DiskManager | ページ 0 の FileHeader | 用途 |
 | --- | --- | --- |
 | `fd` | — | OS が開いたファイルを識別するファイルディスクリプタ |
+| `fsm` / `owns_runtime` | — | 空き容量情報への参照と、互換 API で確保した領域の所有フラグ |
 | `pool` | — | この DB のページをキャッシュする Buffer Manager へのポインタ |
 | `catalog` | `catalog` | テーブル定義をたどるための先頭ページ ID |
 | `free_head` | `free_head` | 再利用できる空きページのリストの先頭 ID |
@@ -74,10 +75,10 @@ Disk Manager は、DB ファイルを **1 ページ（4,096 バイト）単位**
 
 ```mermaid
 flowchart TD
-    A["ファイルを開く。なければ作成"] --> B["キャッシュを確保し、総ページ数を取得"]
+    A["キャッシュを準備してファイルを開く"] --> B["総ページ数を取得"]
     B --> C{"総ページ数は 0 か"}
     C -->|はい| D["管理情報を初期化し、ページ 0 を確保"]
-    D --> E["disk_sync で初期ヘッダーを保存"]
+    D --> E["file_sync_db で初期ヘッダーを保存"]
     C -->|いいえ| F["ページ 0 を読み込む"]
     F --> G{"形式と管理情報は妥当か"}
     G -->|はい| H["管理情報をメモリに復元"]
@@ -104,7 +105,7 @@ flowchart TD
 
 ### 5.3 ページを追加する
 
-`buffer_new` は、空きページがあれば `free_head` から取り出して再利用する。空きがないときに `disk_allocate_page` を呼び出す。
+`page_allocate` は、空きページがあれば `free_head` から取り出して再利用する。空きがないときに `disk_allocate_page` を呼び出す。
 
 ```text
 追加前   [ 0 ][ 1 ][ 2 ]        総ページ数 3
@@ -127,11 +128,11 @@ flowchart TD
 ```mermaid
 sequenceDiagram
     participant App as 呼び出し元
-    participant DM as Disk Manager
+    participant DM as Database Manager / Disk Manager
     participant BM as Buffer Manager
     participant OS as OS
     App->>DM: disk_close
-    DM->>DM: disk_sync でヘッダーを組み立てる
+    DM->>DM: disk_sync を開始
     DM->>BM: buffer_flush
     loop 変更済みページごと
         BM->>DM: disk_write_page
@@ -158,4 +159,4 @@ sequenceDiagram
 ## 7. 今後の改善点
 
 - **型の区別** — 現在は `page_count` と `next_table` も `PageId` 型。件数とテーブル ID を用途に合った型に分け、ページ ID との取り違えを減らす。
-- **依存関係の整理** — 現在は Disk Manager と Buffer Manager が互いを呼び出す。上位層でキャッシュの確保・同期・解放を管理する構成を検討する。
+- **依存関係の整理** — Database Manager が同期順を制御する。今後は DiskManager に残るキャッシュと FSM への参照の分離を検討する。

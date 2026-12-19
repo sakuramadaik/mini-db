@@ -5,6 +5,8 @@ C11 で実装する学習用 DBMS。全体像は [アーキテクチャ](docs/ar
 
 ## 処理を追う入口
 
+[ストレージ基盤](docs/storage/foundation.md) の使用例は [test_foundation.c](tests/storage/test_foundation.c)。新規コードの入口は `database_open`。
+
 - CLI は [main.c](src/main.c) → [入力ループ](src/cli/cli.c) →
   [Parser](src/cli/parser.c) → [Executor](src/cli/executor.c) の順に追う。
   現在は `help` と `exit` に対応し、ストレージ層には未接続。
@@ -30,13 +32,17 @@ C11 で実装する学習用 DBMS。全体像は [アーキテクチャ](docs/ar
 
 | 調べたいこと | 実装 |
 | --- | --- |
+| DB の開閉・同期 | [database_manager.c](src/storage/database/database_manager.c) |
+| 空きページの再利用 | [page_allocator.c](src/storage/allocator/page_allocator.c) |
+| 空き容量の検索 | [free_space_manager.c](src/storage/fsm/free_space_manager.c) |
+| 全件走査 | [table_scan.c](src/storage/scan/table_scan.c) |
 | テーブル定義とヒープ・索引の起点 | [catalog_manager.c](src/storage/catalog/catalog_manager.c) |
 | 行操作、索引とカタログの更新順序 | [record_manager.c](src/storage/record/record_manager.c) |
 | スキーマ検証、値とバイト列の変換 | [tuple.c](src/storage/record/tuple.c) |
 | B+ツリーの検索、分割、結合 | [bptree.c](src/storage/index/bptree.c) |
 | 格納先ページの探索とページ間のリンク | [heap_manager.c](src/storage/heap/heap_manager.c) |
 | ページ内のスロットと空き領域 | [page_manager.c](src/storage/page/page_manager.c) · [設計書](docs/storage/page.md) |
-| キャッシュ、書き戻し、空きページの再利用 | [buffer_manager.c](src/storage/buffer/buffer_manager.c) |
+| キャッシュ、書き戻し | [buffer_manager.c](src/storage/buffer/buffer_manager.c) |
 | ファイルヘッダー、ページ入出力、同期 | [disk_manager.c](src/storage/disk/disk_manager.c) · [設計書](docs/storage/disk_manager.md) |
 
 行操作の分担と更新時の行移動は [Record Manager の設計書](docs/storage/record.md) を参照する。

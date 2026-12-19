@@ -14,6 +14,8 @@ typedef struct {
 } PageHeader;
 #define PAGE_HEADER_SIZE sizeof(PageHeader)
 #define PAYLOAD (PAGE_SIZE - PAGE_HEADER_SIZE)
+#define SLOT_BYTES 4
+#define MAX_TUPLE_SIZE (PAYLOAD - SLOT_BYTES)
 typedef struct {
     PageHeader h;
     uint8_t data[PAYLOAD];
@@ -30,3 +32,8 @@ int page_add(Page *, const Tuple *, SlotId *);
 int page_get(const Page *, SlotId, Tuple *);
 int page_replace(Page *, SlotId, const Tuple *);
 int page_delete(Page *, SlotId);
+
+// Bytes available to one additional tuple, including the cost of a new slot.
+int page_insert_capacity(const Page *page);
+// Advance cursor past the next live slot. 0 = row, 1 = end, -1 = invalid.
+int page_next(const Page *page, SlotId *cursor, Tuple *row);

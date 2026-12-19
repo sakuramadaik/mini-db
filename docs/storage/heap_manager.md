@@ -26,7 +26,9 @@ Record Manager
 ├─ Catalog Manager   テーブル情報の取得・保存
 ├─ B+ツリー          主キーと RecordId の対応を管理
 └─ Heap Manager      Tuple の格納先を選び、RecordId を返す
-   ├─ Buffer Manager ページを取得・反映・確保・解放
+   ├─ Buffer Manager ページを取得・反映
+   ├─ Page Allocator ページを確保・解放
+   ├─ FSM            空き容量を記録・検索
    └─ Page Manager   手元のページ内で行を操作
 ```
 
@@ -66,29 +68,29 @@ first = 2                     last = 8
 - `heap_replace` だけは容量不足を `1` で呼び出し元に伝える。`heap_insert` は容量不足なら次の候補を試す。
 - `heap_insert` と `heap_delete` はページ列の両端を変更することがあるため、書き換え可能な `TableInfo *` を受け取る。残りの 2 関数は `const TableInfo *` を受け取る。
 
+`heap_cursor` と `heap_next_page` は全件走査と FSM の構築で共有する。先頭から順にページを取得し、所有者、種別、リンクを確認する。
+
 ## 5. 処理フロー
 
 ### 5.1 追加する（heap_insert）
 
-主キー 100 の行を追加する例。Record Manager が行を `Tuple` に変換し、主キーの重複を確認した時点から追う。ページ 8 は満杯で、ページ 5 のスロット 2 に格納できたとする。
+主キー 100 の行を追加する例。Record Manager が行を `Tuple` に変換し、主キーの重複を確認した時点から追う。[FSM](foundation.md) を構築済みで、ページ 8 は満杯で、ページ 5 のスロット 2 に格納できたとする。
 
 ```text
 Record Manager → heap_insert に Tuple を渡す
     │
-    ├─ Buffer Manager  buffer_load でページ 8 をコピー
-    ├─ Page Manager    page_add → 1（容量不足）
-    │
-    ├─ Heap Manager    ページ 8 の prev を見て 5 を選ぶ
+    ├─ Heap Manager    FSM に問い合わせてページ 5 を選ぶ
     ├─ Buffer Manager  buffer_load でページ 5 をコピー
     ├─ Page Manager    page_add → 0（スロット 2 に追加）
     ├─ Buffer Manager  buffer_store でページ 5 を反映
     │
+    ├─ Heap Manager    FSM にページ 5 の空き容量を反映
     └─ Heap Manager    RecordId {5, 2} を出力して成功を返す
 
 Record Manager → 索引に 100 → {5, 2} を登録し、カタログを更新
 ```
 
-**どの既存ページにも収まらない場合**は、`buffer_new` でデータページを確保する。ページ 11 を受け取った場合の変更は次のとおり。
+**どの既存ページにも収まらない場合**は、`page_allocate` でデータページを確保する。ページ 11 を受け取った場合の変更は次のとおり。
 
 1. 新しいページ 11 に行を格納し、`prev = 8`、`next = 0` の状態でキャッシュに反映する。
 2. 旧末尾のページ 8 の `next` を 11 に変更して反映する。
@@ -113,7 +115,7 @@ Record Manager → 索引に 100 → {5, 2} を登録し、カタログを更新
 
 `page_delete` で行を削除し、`page_get_record_count` で残りの行数を調べる。1 行でも残っていれば、変更したページをキャッシュに反映して終了する。
 
-最後の行を削除した場合は、前後のリンクと必要な端点を更新してから `buffer_free` で空ページを再利用可能にする。各例は独立した操作とする。
+最後の行を削除した場合は、前後のリンクと必要な端点を更新してから `page_release` で空ページを再利用可能にする。各例は独立した操作とする。
 
 | 空になったページ | 残るページの変更 | TableInfo の変更 |
 | --- | --- | --- |
@@ -130,5 +132,5 @@ Record Manager → 索引に 100 → {5, 2} を登録し、カタログを更新
 
 ## 7. 今後の改善点
 
-- 現在は末尾から `prev` をたどるため、格納先の探索で全データページを読む場合がある。Free Space Map で候補を絞り、実際に収まるかは Page Manager で確認する方式を検討する。
+- FSM の初回構築コストを計測する。
 - ページ列の両端や中間での削除について、前後のリンクと再オープン後の状態を自動テストで確認する。

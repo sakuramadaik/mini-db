@@ -2,6 +2,8 @@
 
 ## 使い方
 
+新規コードでは [Database Manager と全件走査](foundation.md) を参照。以下は従来の `DiskManager` を利用する場合の手順。
+
 `make test` で[基本操作のテスト](../../tests/storage/test_storage.c)と結合テストを実行する。各実行で一時ディレクトリを作成する。CLI からのテーブル操作は未接続。C からの使用例は [test_engine.c](../../tests/test_engine.c) にある。
 
 1. `disk_open` で空ファイルを初期化するか、既存の v1 ファイルを開く。同じファイルは同時に複数開かない。

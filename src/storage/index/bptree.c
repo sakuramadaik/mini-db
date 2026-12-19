@@ -1,3 +1,4 @@
+#include "storage/page_allocator.h"
 #include "storage/bptree.h"
 #include "storage/buffer_manager.h"
 #include <string.h>
@@ -38,7 +39,7 @@ static int save(DiskManager *d, const Node *n)
 static int create(DiskManager *d, TableInfo *m, unsigned type, Node *n)
 {
     Page p;
-    if (buffer_new(d, type, m->id, &p))
+    if (page_allocate(d, type, m->id, &p))
         return -1;
     n->h = p.h;
     return 0;
@@ -229,7 +230,7 @@ static int balance(DiskManager *d, TableInfo *m, Node *p, unsigned i, Node *c)
         l->h.next = r->h.next;
         l->h.count = total;
         erase(p, left + 1);
-        if (buffer_free(d, r->h.id))
+        if (page_release(d, r->h.id))
             return -1;
     } else {
         l->h.count = total / 2;
@@ -280,7 +281,7 @@ int index_remove(DiskManager *d, TableInfo *m, uint32_t key)
     if (rc)
         return rc;
     if (!n.h.count || (n.h.type == BRANCH_PAGE && n.h.count == 1)) {
-        if (buffer_free(d, n.h.id))
+        if (page_release(d, n.h.id))
             return -1;
         m->root = n.h.count ? n.items[0].page : 0;
         return 0;

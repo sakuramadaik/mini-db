@@ -1,3 +1,5 @@
+#include "storage/page_allocator.h"
+#include "storage/table_scan.h"
 #include "storage/record_manager.h"
 #include "storage/buffer_manager.h"
 #include <assert.h>
@@ -43,6 +45,10 @@ static void cache(void)
         BufferFrame *f = buffer_pin(&d, id);
         if (i == BUFFER_FRAMES) {
             assert(!f);
+            Page page;
+            uint32_t count = d.page_count;
+            assert(page_allocate(&d, HEAP_PAGE, 1, &page) == -1);
+            assert(d.page_count == count);
             break;
         }
         assert(f);
@@ -105,6 +111,20 @@ int main(void)
     check(a, 1, NULL);
     for (unsigned i = 2; i < ROWS; i++)
         check(a, i, "abc");
+    TableScan scan;
+    Tuple row;
+    bool seen[ROWS] = {false};
+    assert(!table_scan_begin(a, &scan));
+    for (unsigned i = 0; i < ROWS; i++) {
+        Value fields[4];
+        assert(table_scan_next(&scan, &row, &r) == SCAN_ROW);
+        assert(!tuple_decode(&users, &row, fields, 4));
+        unsigned key = fields[1].integer;
+        assert(key < ROWS && !seen[key]);
+        seen[key] = true;
+    }
+    assert(table_scan_next(&scan, &row, &r) == SCAN_END);
+    table_scan_end(&scan);
     unsigned next = 133;
     assert(!table_range(a, 133, 19000, visit, &next) && next == 19001);
     uint32_t pages = d.page_count;

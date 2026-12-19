@@ -36,6 +36,8 @@
 
 ### ストレージの詳細設計書
 
+- [Database Manager・Page Allocator・Table Scan・Free Space Manager](docs/storage/foundation.md)
+
 - [Disk Manager](docs/storage/disk_manager.md) · [Page Manager](docs/storage/page.md) · [Record Manager](docs/storage/record.md)
 - [Buffer Manager](docs/storage/buffer_manager.md) · [Heap Manager](docs/storage/heap_manager.md)
 - [Schema](docs/storage/schema.md) · [Tuple](docs/storage/tuple.md) · [Catalog Manager](docs/storage/catalog_manager.md)

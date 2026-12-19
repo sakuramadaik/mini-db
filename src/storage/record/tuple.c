@@ -61,7 +61,7 @@ int tuple_encode(const Schema *s, const Value *v, size_t count, Tuple *t)
                 data = v->text;
                 break;
             }
-        if (t->size + 2 + n > PAYLOAD - 4)
+        if (t->size + 2 + n > MAX_TUPLE_SIZE)
             return -1;
         uint16_t len = n;
         memcpy(t->bytes + t->size, &len, 2);

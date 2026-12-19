@@ -1,3 +1,5 @@
+#include "storage/free_space_manager.h"
+#include "storage/page_allocator.h"
 #include "storage/heap_manager.h"
 #include "storage/buffer_manager.h"
 
@@ -6,22 +8,76 @@ static int load(DiskManager *d, const TableInfo *m, PageId id, Page *p)
     return buffer_load(d, id, p) || p->h.owner != m->id || p->h.type != HEAP_PAGE ? -1 : 0;
 }
 
+HeapCursor heap_cursor(DiskManager *d, const TableInfo *m)
+{
+    return (HeapCursor){d, m->id, 0, m->first, m->last, d->page_count};
+}
+
+int heap_next_page(HeapCursor *c, Page *out)
+{
+    if (!c->next)
+        return c->prev == c->last ? 1 : -1;
+    if (!c->remaining || buffer_load(c->disk, c->next, out) ||
+        out->h.type != HEAP_PAGE || out->h.owner != c->owner ||
+        out->h.prev != c->prev || (out->h.next == 0) != (c->next == c->last))
+        return -1;
+    c->remaining--;
+    c->prev = c->next;
+    c->next = out->h.next;
+    return 0;
+}
+
+static int ensure_map(DiskManager *d, const TableInfo *m)
+{
+    if (fsm_ready(d->fsm, m->id))
+        return 0;
+    if (fsm_init_table(d->fsm, m->id))
+        return -1;
+    HeapCursor cursor = heap_cursor(d, m);
+    Page page;
+    for (;;) {
+        int rc = heap_next_page(&cursor, &page);
+        if (rc == 1)
+            return 0;
+        if (rc < 0 || fsm_update(d->fsm, &page)) {
+            fsm_invalidate(d->fsm, m->id);
+            return -1;
+        }
+    }
+}
+
+// The map is a hint. Allocation failure after a successful write must
+// not turn the write into an error. Rebuild on the next insert instead.
+static int store_row_page(DiskManager *d, const Page *p)
+{
+    if (buffer_store(d, p))
+        return -1;
+    if (fsm_ready(d->fsm, p->h.owner) && fsm_update(d->fsm, p))
+        fsm_invalidate(d->fsm, p->h.owner);
+    return 0;
+}
+
 int heap_insert(DiskManager *d, TableInfo *m, const Tuple *t, RecordId *r)
 {
     Page p;
-    unsigned limit = d->page_count;
-    for (PageId id = m->last; id; id = p.h.prev) {
-        if (!limit-- || load(d, m, id, &p))
+    if (!t->size || t->size > MAX_TUPLE_SIZE || ensure_map(d, m))
+        return -1;
+    PageId id;
+    while ((id = fsm_find(d->fsm, m->id, t->size)) != 0) {
+        if (load(d, m, id, &p))
             return -1;
         int rc = page_add(&p, t, &r->slot_id);
         if (rc < 0)
             return -1;
         if (!rc) {
             r->page_id = id;
-            return buffer_store(d, &p);
+            return store_row_page(d, &p);
         }
+        // Correct an optimistic estimate before looking for another page.
+        if (fsm_update(d->fsm, &p))
+            return -1;
     }
-    if (buffer_new(d, HEAP_PAGE, m->id, &p) || page_add(&p, t, &r->slot_id))
+    if (page_allocate(d, HEAP_PAGE, m->id, &p) || page_add(&p, t, &r->slot_id))
         return -1;
     p.h.prev = m->last;
     r->page_id = p.h.id;
@@ -37,6 +93,8 @@ int heap_insert(DiskManager *d, TableInfo *m, const Tuple *t, RecordId *r)
     } else
         m->first = p.h.id;
     m->last = p.h.id;
+    if (fsm_update(d->fsm, &p))
+        fsm_invalidate(d->fsm, m->id);
     return 0;
 }
 
@@ -54,7 +112,7 @@ int heap_replace(DiskManager *d, const TableInfo *m, RecordId r, const Tuple *t)
     if (load(d, m, r.page_id, &p))
         return -1;
     int rc = page_replace(&p, r.slot_id, t);
-    return rc ? rc : buffer_store(d, &p);
+    return rc ? rc : store_row_page(d, &p);
 }
 
 int heap_delete(DiskManager *d, TableInfo *m, RecordId r)
@@ -63,7 +121,7 @@ int heap_delete(DiskManager *d, TableInfo *m, RecordId r)
     if (load(d, m, r.page_id, &p) || page_delete(&p, r.slot_id))
         return -1;
     if (page_get_record_count(&p))
-        return buffer_store(d, &p);
+        return store_row_page(d, &p);
     if (p.h.prev) {
         if (load(d, m, p.h.prev, &q))
             return -1;
@@ -80,5 +138,5 @@ int heap_delete(DiskManager *d, TableInfo *m, RecordId r)
             return -1;
     } else
         m->last = p.h.prev;
-    return buffer_free(d, r.page_id);
+    return page_release(d, r.page_id);
 }
