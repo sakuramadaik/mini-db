@@ -12,7 +12,7 @@
 4. `database_sync(&db)` は変更ページ、ファイルヘッダーの順に書き出し、OS に同期を要求する。
 5. `database_close(&db)` で同期し、FSM を破棄してファイルを閉じる。同期失敗時も閉じるため、戻り値を確認する。
 
-Database はディスク、キャッシュ、FSM を所有する。内部に自分のメンバへのポインタがあるため、開いている間はコピー・移動しない。Table と走査は DB を閉じるまで有効。従来の `disk_open` / `disk_close` も利用できる。ファイル形式は v1 のまま。
+[Database](../../include/storage/database.h) はディスク、キャッシュ、FSM を所有する。内部に自分のメンバへのポインタがあるため、開いている間はコピー・移動しない。Table と走査は DB を閉じるまで有効。キャッシュは `db.buffer.disk` から `db.disk` を参照する。Disk Manager はキャッシュや FSM への参照を持たない。ファイル形式は v1 のまま。
 
 ## Page Allocator
 

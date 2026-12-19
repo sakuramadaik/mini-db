@@ -10,12 +10,13 @@ typedef struct {
     bool dirty;
 } BufferFrame;
 typedef struct BufferManager {
+    DiskManager *disk;
     BufferFrame frames[BUFFER_FRAMES];
     uint64_t hits, misses;
 } BufferManager;
-BufferFrame *buffer_pin(DiskManager *, PageId);
+BufferFrame *buffer_pin(BufferManager *, PageId);
 void buffer_unpin(BufferFrame *, bool dirty);
-int buffer_flush(DiskManager *);
-int buffer_load(DiskManager *, PageId, Page *);
-int buffer_store(DiskManager *, const Page *);
-bool buffer_can_replace(const DiskManager *disk);
+int buffer_flush(BufferManager *);
+int buffer_load(BufferManager *, PageId, Page *);
+int buffer_store(BufferManager *, const Page *);
+bool buffer_can_replace(const BufferManager *buffer);

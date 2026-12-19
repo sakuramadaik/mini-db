@@ -15,7 +15,7 @@ Buffer Manager は DB ファイルのページをメモリに保持し、同じ�
 | --- | --- |
 | Heap Manager・Catalog Manager・B+ツリー → Buffer Manager | ページの取得、変更の反映などを依頼する |
 | Buffer Manager → [Disk Manager](disk_manager.md) | ページの読み書きを依頼する |
-| [Database Manager](foundation.md) → Buffer Manager | `disk_sync` から `buffer_flush` を呼び、変更済みページを書き戻す |
+| [Database Manager](foundation.md) → Buffer Manager | `database_sync` から `buffer_flush` を呼び、変更済みページを書き戻す |
 
 例えば行の追加時は、Heap Manager が `buffer_load` でページを取得し、Page Manager の `page_add` でそのコピーを変更してから、`buffer_store` でキャッシュに反映する。
 
@@ -32,10 +32,11 @@ Buffer Manager は DB ファイルのページをメモリに保持し、同じ�
 
 ### 3.2 BufferManager（DB ファイルごとのキャッシュ）
 
-Database 内または互換 API の disk_open で確保し、`DiskManager.pool` から参照する。`disk_close` で解放する。
+`Database` が実体を保持する。`database_open` で `db.buffer.disk` を `&db.disk` に設定し、`database_close` で参照を外す。
 
 | メンバ | 意味 |
 | --- | --- |
+| `disk` | 物理入出力を依頼する Disk Manager へのポインタ |
 | `frames` | `BufferFrame` の配列。現在は `BUFFER_FRAMES` = 16 |
 | `hits` | 要求したページがキャッシュにあった回数 |
 | `misses` | 有効範囲内のページ ID を要求し、キャッシュになかった回数。候補不足や読み込み失敗も含む |
@@ -44,7 +45,7 @@ Database 内または互換 API の disk_open で確保し、`DiskManager.pool` 
 
 ## 4. 公開 API
 
-`d` は開いている DB の `DiskManager *`、`f` は取得した `BufferFrame *` を表す。
+`d` は開いている DB の `BufferManager *`、`f` は取得した `BufferFrame *` を表す。
 
 | 呼び出し例 | 動作 | 戻り値 |
 | --- | --- | --- |
@@ -107,7 +108,7 @@ Database 内または互換 API の disk_open で確保し、`DiskManager.pool` 
 
 全フレームを順に調べ、Dirty のページだけを `disk_write_page` で書き戻す。例えばページ 5、8、3、10 のうち 8 と 3 が Dirty なら、その 2 ページだけを書き込む。
 
-成功したページは Dirty を解除し、キャッシュに残す。途中で失敗するとその時点で処理を終了し、失敗したページは Dirty のまま残る。OS への同期要求（`fsync`）は `disk_sync` が担当する。
+成功したページは Dirty を解除し、キャッシュに残す。途中で失敗するとその時点で処理を終了し、失敗したページは Dirty のまま残る。OS への同期要求（`fsync`）は `file_sync_db` が担当する。
 
 ### 5.4 コピーによる読み書き（buffer_load / buffer_store）
 

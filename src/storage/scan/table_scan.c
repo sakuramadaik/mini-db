@@ -6,15 +6,15 @@ int table_scan_begin(Table table, TableScan *scan)
         return SCAN_ERROR;
     *scan = (TableScan){0};
     TableInfo info;
-    if (!table.disk || !table.disk->pool || catalog_info(table, &info))
+    if (!table.db || !table.db->buffer.disk || catalog_info(table, &info))
         return SCAN_ERROR;
-    scan->cursor = heap_cursor(table.disk, &info);
+    scan->cursor = heap_cursor(table.db, &info);
     return 0;
 }
 
 int table_scan_next(TableScan *scan, Tuple *row, RecordId *rid)
 {
-    if (!scan || !scan->cursor.disk || !scan->cursor.disk->pool || !row || !rid)
+    if (!scan || !scan->cursor.db || !scan->cursor.db->buffer.disk || !row || !rid)
         return SCAN_ERROR;
     for (;;) {
         if (!scan->loaded) {

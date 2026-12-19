@@ -2,18 +2,18 @@
 
 ## 使い方
 
-新規コードでは [Database Manager と全件走査](foundation.md) を参照。以下は従来の `DiskManager` を利用する場合の手順。
+使用例は [Database Manager と全件走査](foundation.md) を参照。
 
 `make test` で[基本操作のテスト](../../tests/storage/test_storage.c)と結合テストを実行する。各実行で一時ディレクトリを作成する。CLI からのテーブル操作は未接続。C からの使用例は [test_engine.c](../../tests/test_engine.c) にある。
 
-1. `disk_open` で空ファイルを初期化するか、既存の v1 ファイルを開く。同じファイルは同時に複数開かない。
-2. `catalog_create` でテーブルを作成する。既存テーブルは `catalog_open` で取得し、`catalog_info` でスキーマを確認する。Table はファイルを閉じるまで有効。TableInfo は取得時点のコピー。
+1. `database_open` で空ファイルを初期化するか、既存の v1 ファイルを開く。同じファイルは同時に複数開かない。
+2. `database_create_table` でテーブルを作成する。既存テーブルは `database_open_table` で取得し、`catalog_info` でスキーマを確認する。Table はファイルを閉じるまで有効。TableInfo は取得時点のコピー。
 3. `table_insert` にスキーマ順の Value 配列を渡す。検索は `table_find` → `table_read` → `tuple_decode` の順で行う。復号後の文字列は Tuple 内を指す。
 4. `table_update` は主キーを維持して行全体を更新する。行が移動する場合があるため、更新後は主キーで再検索する。削除した RecordId は再利用される。
 5. `table_range` は閉区間を昇順に走査する。コールバック内でテーブルを変更しない。非ゼロの戻り値は呼び出し元にそのまま返る。
-6. `disk_sync` で書き戻しと fsync を行う。`disk_close` も同期する。いずれも戻り値を確認する。
+6. `database_sync` で書き戻しと fsync を行う。`database_close` も同期する。いずれも戻り値を確認する。
 
-通常の成功は RECORD_OK (0)。検索対象なしは RECORD_NOT_FOUND、重複は RECORD_DUPLICATE、型違い・不正な入力・入出力失敗は RECORD_ERROR。旧 API が作成した v1 形式のテーブルは、`catalog_open` に `__default` を指定して開ける。
+通常の成功は RECORD_OK (0)。検索対象なしは RECORD_NOT_FOUND、重複は RECORD_DUPLICATE、型違い・不正な入力・入出力失敗は RECORD_ERROR。旧 API が作成した v1 形式のテーブルは、`database_open_table` に `__default` を指定して開ける。
 
 ## データ形式と責務
 

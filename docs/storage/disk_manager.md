@@ -40,8 +40,6 @@ Disk Manager は、DB ファイルを **1 ページ（4,096 バイト）単位**
 | メモリ上の DiskManager | ページ 0 の FileHeader | 用途 |
 | --- | --- | --- |
 | `fd` | — | OS が開いたファイルを識別するファイルディスクリプタ |
-| `fsm` / `owns_runtime` | — | 空き容量情報への参照と、互換 API で確保した領域の所有フラグ |
-| `pool` | — | この DB のページをキャッシュする Buffer Manager へのポインタ |
 | `catalog` | `catalog` | テーブル定義をたどるための先頭ページ ID |
 | `free_head` | `free_head` | 再利用できる空きページのリストの先頭 ID |
 | `page_count` | `count` | 総ページ数。オープン時はファイルサイズから求めた値と照合する |
@@ -51,7 +49,7 @@ Disk Manager は、DB ファイルを **1 ページ（4,096 バイト）単位**
 | — | `size` | 1 ページのバイト数 |
 | — | `reserved` | 将来の拡張用に確保した領域 |
 
-`fd` と `pool` は開くたびに取得する。`catalog` と `free_head` の値が 0 のときは、対応するリストが空であることを示す。
+`fd` は開くたびに取得する。`catalog` と `free_head` の値が 0 のときは、対応するリストが空であることを示す。
 
 ## 4. 公開 API
 
@@ -59,30 +57,27 @@ Disk Manager は、DB ファイルを **1 ページ（4,096 バイト）単位**
 
 | 呼び出し例 | 動作 |
 | --- | --- |
-| `disk_open(&dm, path)` | ファイルを開き、管理情報とキャッシュを準備する。ファイルがなければ作成する。 |
-| `disk_close(&dm)` | 同期を試み、キャッシュを解放してファイルを閉じる。 |
 | `disk_read_page(&dm, id, buf)` | 指定ページから `buf` へ 1 ページ分を読み込む。 |
 | `disk_write_page(&dm, id, buf)` | `buf` から既存の指定ページへ 1 ページ分を書き込む。 |
 | `disk_get_page_count(&dm, &count)` | ファイルサイズから算出した総ページ数を `count` に格納する。 |
 | `disk_allocate_page(&dm, &id)` | 末尾にページを追加し、割り当てたページ ID を `id` に格納する。 |
-| `disk_sync(&dm)` | キャッシュとヘッダーの変更をファイルに反映し、OS に同期を要求する。 |
 
 ## 5. 処理フロー
 
 ### 5.1 ファイルを開く
 
-`disk_open` はファイルのサイズを確認し、空なら初期化し、データがあればヘッダーを検証する。
+`database_open` から呼ばれる `file_open_db` はファイルのサイズを確認し、空なら初期化し、データがあればヘッダーを検証する。
 
 ```mermaid
 flowchart TD
-    A["キャッシュを準備してファイルを開く"] --> B["総ページ数を取得"]
+    A["ファイルを開く"] --> B["総ページ数を取得"]
     B --> C{"総ページ数は 0 か"}
     C -->|はい| D["管理情報を初期化し、ページ 0 を確保"]
     D --> E["file_sync_db で初期ヘッダーを保存"]
     C -->|いいえ| F["ページ 0 を読み込む"]
     F --> G{"形式と管理情報は妥当か"}
     G -->|はい| H["管理情報をメモリに復元"]
-    G -->|いいえ| I["キャッシュを解放し、ファイルを閉じて失敗"]
+    G -->|いいえ| I["ファイルを閉じて失敗"]
     E --> J["利用開始"]
     H --> J
 ```
@@ -90,7 +85,7 @@ flowchart TD
 - **空ファイル**では `catalog = 0`、`free_head = 0`、`next_table = 1`、ページ 0 の確保後に `page_count = 1` とする。
 - **既存ファイル**では識別子・バージョン・ページサイズ・総ページ数の一致、各リストの先頭 ID が総ページ数未満であること、次のテーブル ID が 0 でないことを確認する。
 
-図ではメモリ確保や入出力の失敗を省略した。ファイルを開いた後に失敗した場合は、確保済みの資源を解放して `-1` を返す。
+図では入出力の失敗を省略した。ファイルを開いた後に失敗した場合は、確保済みの資源を解放して `-1` を返す。
 
 ### 5.2 ページを読み書きする
 
@@ -123,31 +118,28 @@ flowchart TD
 
 ### 5.4 変更を同期して閉じる
 
-`disk_write_page` が成功しても、OS が書き込みを保留している場合がある。`disk_sync` は変更済みページとヘッダーを書き出した後、`fsync` で OS に永続化を要求する。
+DB の開閉と同期は [Database Manager](foundation.md) が管理する。[内部 API](../../src/storage/disk/file_io.h) の `file_sync_db` はヘッダーを書き出し、`fsync` で OS に永続化を要求する。
 
 ```mermaid
 sequenceDiagram
-    participant App as 呼び出し元
-    participant DM as Database Manager / Disk Manager
+    participant DB as Database Manager
     participant BM as Buffer Manager
-    participant OS as OS
-    App->>DM: disk_close
-    DM->>DM: disk_sync を開始
-    DM->>BM: buffer_flush
+    participant DM as Disk Manager
+    participant FSM as Free Space Manager
+    DB->>BM: buffer_flush
     loop 変更済みページごと
         BM->>DM: disk_write_page
-        DM->>OS: pwrite でページを書き込む
     end
-    BM-->>DM: 書き戻し完了
-    DM->>OS: ページ 0 にヘッダーを書き込む
-    DM->>OS: fsync
-    OS-->>DM: 同期完了
-    DM->>DM: キャッシュを解放
-    DM->>OS: close
-    DM-->>App: 成功時は 0
+    DB->>DM: file_sync_db
+    opt database_close の場合
+        DB->>FSM: fsm_destroy
+        DB->>DB: キャッシュからディスクへの参照を外す
+        DB->>DM: file_close_db
+    end
 ```
 
-図は正常終了時の流れ。`disk_sync` だけを呼ぶ場合は、同期後もファイルとキャッシュを使い続けられる。`disk_close` は同期に失敗しても解放とクローズを行い、`-1` を返す。
+図は正常時の流れ。`database_sync` 後は DB を使い続けられる。`database_close` は同期に失敗しても終了処理を行い、`-1` を返す。
+
 
 ## 6. 制約・注意事項
 
@@ -159,4 +151,3 @@ sequenceDiagram
 ## 7. 今後の改善点
 
 - **型の区別** — 現在は `page_count` と `next_table` も `PageId` 型。件数とテーブル ID を用途に合った型に分け、ページ ID との取り違えを減らす。
-- **依存関係の整理** — Database Manager が同期順を制御する。今後は DiskManager に残るキャッシュと FSM への参照の分離を検討する。

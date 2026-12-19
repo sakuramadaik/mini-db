@@ -18,10 +18,10 @@ typedef struct {
 } Node;
 _Static_assert(sizeof(Entry) == 12, "index format");
 _Static_assert(sizeof(Entry) * ORDER <= PAYLOAD, "node overflow");
-static int load(DiskManager *d, const TableInfo *m, PageId id, Node *n)
+static int load(Database *d, const TableInfo *m, PageId id, Node *n)
 {
     Page p;
-    if (buffer_load(d, id, &p) || p.h.owner != m->id || !p.h.count || p.h.count > ORDER ||
+    if (buffer_load(&d->buffer, id, &p) || p.h.owner != m->id || !p.h.count || p.h.count > ORDER ||
         (p.h.type != LEAF_PAGE && p.h.type != BRANCH_PAGE))
         return -1;
     n->h = p.h;
@@ -29,14 +29,14 @@ static int load(DiskManager *d, const TableInfo *m, PageId id, Node *n)
     return 0;
 }
 
-static int save(DiskManager *d, const Node *n)
+static int save(Database *d, const Node *n)
 {
     Page p = {.h = n->h};
     memcpy(p.data, n->items, n->h.count * sizeof(Entry));
-    return buffer_store(d, &p);
+    return buffer_store(&d->buffer, &p);
 }
 
-static int create(DiskManager *d, TableInfo *m, unsigned type, Node *n)
+static int create(Database *d, TableInfo *m, unsigned type, Node *n)
 {
     Page p;
     if (page_allocate(d, type, m->id, &p))
@@ -63,7 +63,7 @@ static unsigned lower(const Node *n, uint32_t key)
     return a;
 }
 
-static int leaf(DiskManager *d, const TableInfo *m, uint32_t key, Node *n)
+static int leaf(Database *d, const TableInfo *m, uint32_t key, Node *n)
 {
     PageId id = m->root;
     if (!id)
@@ -86,7 +86,7 @@ static RecordId rid(Entry e)
     return (RecordId){e.page, e.slot};
 }
 
-int index_find(DiskManager *d, const TableInfo *m, uint32_t key, RecordId *out)
+int index_find(Database *d, const TableInfo *m, uint32_t key, RecordId *out)
 {
     Node n;
     int rc = leaf(d, m, key, &n);
@@ -99,14 +99,14 @@ int index_find(DiskManager *d, const TableInfo *m, uint32_t key, RecordId *out)
     return 0;
 }
 
-int index_range(DiskManager *d, const TableInfo *m, uint32_t lo, uint32_t hi, RangeVisit visit,
+int index_range(Database *d, const TableInfo *m, uint32_t lo, uint32_t hi, RangeVisit visit,
                 void *ctx)
 {
     Node n;
     int rc = leaf(d, m, lo, &n);
     if (rc)
         return rc == RECORD_NOT_FOUND ? 0 : rc;
-    unsigned limit = d->page_count;
+    unsigned limit = d->disk.page_count;
     for (unsigned i = lower(&n, lo);; i = 0) {
         for (; i < n.h.count; i++) {
             Entry e = n.items[i];
@@ -137,7 +137,7 @@ static void erase(Node *n, unsigned i)
 }
 
 // Return a new right sibling to the caller when the split propagates.
-static int insert(DiskManager *d, TableInfo *m, Node *n, Entry e, Entry *right, unsigned depth)
+static int insert(Database *d, TableInfo *m, Node *n, Entry e, Entry *right, unsigned depth)
 {
     if (depth >= MAX_DEPTH)
         return -1;
@@ -176,7 +176,7 @@ static int insert(DiskManager *d, TableInfo *m, Node *n, Entry e, Entry *right, 
     return save(d, n);
 }
 
-int index_insert(DiskManager *d, TableInfo *m, uint32_t k, RecordId r)
+int index_insert(Database *d, TableInfo *m, uint32_t k, RecordId r)
 {
     Node n;
     Entry extra = {0};
@@ -199,7 +199,7 @@ int index_insert(DiskManager *d, TableInfo *m, uint32_t k, RecordId r)
     return 0;
 }
 
-int index_relocate(DiskManager *d, TableInfo *m, uint32_t k, RecordId r)
+int index_relocate(Database *d, TableInfo *m, uint32_t k, RecordId r)
 {
     Node n;
     if (leaf(d, m, k, &n))
@@ -212,7 +212,7 @@ int index_relocate(DiskManager *d, TableInfo *m, uint32_t k, RecordId r)
 }
 
 // Combine neighbors, then either release the right page or divide evenly.
-static int balance(DiskManager *d, TableInfo *m, Node *p, unsigned i, Node *c)
+static int balance(Database *d, TableInfo *m, Node *p, unsigned i, Node *c)
 {
     if (p->h.count < 2)
         return -1;
@@ -245,7 +245,7 @@ static int balance(DiskManager *d, TableInfo *m, Node *p, unsigned i, Node *c)
     return save(d, l);
 }
 
-static int remove_key(DiskManager *d, TableInfo *m, Node *n, uint32_t key, unsigned depth)
+static int remove_key(Database *d, TableInfo *m, Node *n, uint32_t key, unsigned depth)
 {
     if (depth >= MAX_DEPTH)
         return -1;
@@ -270,7 +270,7 @@ static int remove_key(DiskManager *d, TableInfo *m, Node *n, uint32_t key, unsig
     return save(d, &c);
 }
 
-int index_remove(DiskManager *d, TableInfo *m, uint32_t key)
+int index_remove(Database *d, TableInfo *m, uint32_t key)
 {
     if (!m->root)
         return RECORD_NOT_FOUND;

@@ -6,7 +6,7 @@ int table_find(Table t, uint32_t key, RecordId *r)
     TableInfo m;
     if (catalog_info(t, &m))
         return -1;
-    return index_find(t.disk, &m, key, r);
+    return index_find(t.db, &m, key, r);
 }
 
 int table_read(Table t, RecordId r, Tuple *out)
@@ -14,7 +14,7 @@ int table_read(Table t, RecordId r, Tuple *out)
     TableInfo m;
     if (catalog_info(t, &m))
         return -1;
-    return heap_read(t.disk, &m, r, out);
+    return heap_read(t.db, &m, r, out);
 }
 
 int table_range(Table t, uint32_t lo, uint32_t hi, RangeVisit visit, void *ctx)
@@ -22,14 +22,14 @@ int table_range(Table t, uint32_t lo, uint32_t hi, RangeVisit visit, void *ctx)
     TableInfo m;
     if (!visit || catalog_info(t, &m))
         return -1;
-    return index_range(t.disk, &m, lo, hi, visit, ctx);
+    return index_range(t.db, &m, lo, hi, visit, ctx);
 }
 
 int table_insert(Table t, const Value *v, size_t count, RecordId *r)
 {
     TableInfo m;
     Tuple row;
-    DiskManager *d = t.disk;
+    Database *d = t.db;
     if (!r || catalog_info(t, &m) || tuple_encode(&m.schema, v, count, &row))
         return -1;
     uint32_t key = v[schema_key(&m.schema)].integer;
@@ -50,7 +50,7 @@ int table_update(Table t, uint32_t key, const Value *v, size_t count)
 {
     TableInfo m;
     Tuple row;
-    DiskManager *d = t.disk;
+    Database *d = t.db;
     if (catalog_info(t, &m) || tuple_encode(&m.schema, v, count, &row) ||
         v[schema_key(&m.schema)].integer != key)
         return -1;
@@ -79,10 +79,10 @@ int table_delete(Table t, uint32_t key)
     RecordId r;
     if (catalog_info(t, &m))
         return -1;
-    int rc = index_find(t.disk, &m, key, &r);
+    int rc = index_find(t.db, &m, key, &r);
     if (rc)
         return rc;
-    if (index_remove(t.disk, &m, key) || heap_delete(t.disk, &m, r))
+    if (index_remove(t.db, &m, key) || heap_delete(t.db, &m, r))
         return -1;
     return catalog_save(t, &m);
 }

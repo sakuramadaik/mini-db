@@ -4,6 +4,7 @@
 #include <stdlib.h>
 #include <unistd.h>
 
+#include "storage/database_manager.h"
 #include "storage/record_manager.h"
 
 static const Schema schema = {
@@ -34,7 +35,7 @@ int main(void)
     assert(fd >= 0);
     assert(close(fd) == 0);
 
-    DiskManager disk;
+    Database db;
     Table table;
     RecordId rid;
     Value values[] = {
@@ -42,8 +43,8 @@ int main(void)
         {.type = TYPE_INT, .integer = 200},
     };
 
-    assert(disk_open(&disk, path) == 0);
-    assert(catalog_create(&disk, "items", &schema, &table) == RECORD_OK);
+    assert(database_open(&db, path) == 0);
+    assert(database_create_table(&db, "items", &schema, &table) == RECORD_OK);
     assert(table_insert(table, values, 2, &rid) == RECORD_OK);
     puts("[PASS] INSERT");
 
@@ -58,10 +59,10 @@ int main(void)
     check_row(table, 100, 300);
     puts("[PASS] UPDATE");
 
-    assert(disk_sync(&disk) == 0);
-    assert(disk_close(&disk) == 0);
-    assert(disk_open(&disk, path) == 0);
-    assert(catalog_open(&disk, "items", &table) == RECORD_OK);
+    assert(database_sync(&db) == 0);
+    assert(database_close(&db) == 0);
+    assert(database_open(&db, path) == 0);
+    assert(database_open_table(&db, "items", &table) == RECORD_OK);
     check_row(table, 100, 300);
     puts("[PASS] PERSISTENCE");
 
@@ -69,8 +70,8 @@ int main(void)
     assert(table_find(table, 100, &rid) == RECORD_NOT_FOUND);
     puts("[PASS] DELETE");
 
-    assert(disk_sync(&disk) == 0);
-    assert(disk_close(&disk) == 0);
+    assert(database_sync(&db) == 0);
+    assert(database_close(&db) == 0);
     assert(remove(path) == 0);
     return 0;
 }

@@ -1,3 +1,4 @@
+#include "storage/database_manager.h"
 #include "storage/page_allocator.h"
 #include "storage/table_scan.h"
 #include "storage/record_manager.h"
@@ -36,19 +37,19 @@ static int visit(uint32_t k, RecordId r, void *ctx)
 
 static void cache(void)
 {
-    DiskManager d;
-    assert(!disk_open(&d, "cache.db"));
+    Database d;
+    assert(!database_open(&d, "cache.db"));
     BufferFrame *held[BUFFER_FRAMES];
     for (unsigned i = 0; i <= BUFFER_FRAMES; i++) {
         PageId id;
-        assert(!disk_allocate_page(&d, &id));
-        BufferFrame *f = buffer_pin(&d, id);
+        assert(!disk_allocate_page(&d.disk, &id));
+        BufferFrame *f = buffer_pin(&d.buffer, id);
         if (i == BUFFER_FRAMES) {
             assert(!f);
             Page page;
-            uint32_t count = d.page_count;
+            uint32_t count = d.disk.page_count;
             assert(page_allocate(&d, HEAP_PAGE, 1, &page) == -1);
-            assert(d.page_count == count);
+            assert(d.disk.page_count == count);
             break;
         }
         assert(f);
@@ -58,26 +59,26 @@ static void cache(void)
     for (unsigned i = 0; i < BUFFER_FRAMES; i++)
         buffer_unpin(held[i], true);
     Page p;
-    assert(!buffer_load(&d, 1, &p));
-    assert(!buffer_load(&d, BUFFER_FRAMES + 1, &p));
+    assert(!buffer_load(&d.buffer, 1, &p));
+    assert(!buffer_load(&d.buffer, BUFFER_FRAMES + 1, &p));
     assert(held[0]->page.h.id == 1 && held[1]->page.h.id == BUFFER_FRAMES + 1);
-    assert(!buffer_load(&d, 2, &p) && p.data[0] == 42);
-    assert(!disk_close(&d));
+    assert(!buffer_load(&d.buffer, 2, &p) && p.data[0] == 42);
+    assert(!database_close(&d));
 }
 
 int main(void)
 {
     cache();
-    DiskManager d;
+    Database d;
     Table a, b, other;
     RecordId r;
-    assert(!disk_open(&d, "engine.db"));
-    assert(!catalog_create(&d, "users", &users, &a));
-    assert(!catalog_create(&d, "products", &products, &b));
-    assert(catalog_create(&d, "users", &users, &other) == RECORD_DUPLICATE);
+    assert(!database_open(&d, "engine.db"));
+    assert(!database_create_table(&d, "users", &users, &a));
+    assert(!database_create_table(&d, "products", &products, &b));
+    assert(database_create_table(&d, "users", &users, &other) == RECORD_DUPLICATE);
     Schema bad = users;
     bad.columns[1].nullable = 1;
-    assert(catalog_create(&d, "bad", &bad, &other) == RECORD_ERROR);
+    assert(database_create_table(&d, "bad", &bad, &other) == RECORD_ERROR);
     Value v[] = {{.type = TYPE_VARCHAR, .text = "abc"},
                  {.type = TYPE_INT},
                  {.type = TYPE_BOOL, .boolean = true},
@@ -88,7 +89,7 @@ int main(void)
     v[0].type = TYPE_VARCHAR;
     assert(!table_insert(b, v + 1, 1, &r));
     assert(table_read(a, r, &(Tuple){0}) == RECORD_ERROR);
-    assert(!catalog_open(&d, "users", &other));
+    assert(!database_open_table(&d, "users", &other));
     for (unsigned i = 0; i < ROWS; i++) {
         v[1].integer = (i * 7919) % ROWS;
         assert(!table_insert(a, v, 4, &r));
@@ -103,9 +104,9 @@ int main(void)
     v[0].is_null = true;
     v[1].integer = 1;
     assert(!table_update(a, 1, v, 4));
-    assert(d.pool->hits && d.pool->misses > BUFFER_FRAMES);
-    assert(!disk_close(&d) && !disk_open(&d, "engine.db"));
-    assert(!catalog_open(&d, "users", &a) && !catalog_open(&d, "products", &b));
+    assert(d.buffer.hits && d.buffer.misses > BUFFER_FRAMES);
+    assert(!database_close(&d) && !database_open(&d, "engine.db"));
+    assert(!database_open_table(&d, "users", &a) && !database_open_table(&d, "products", &b));
     assert(!table_find(b, 0, &r));
     check(a, 0, large);
     check(a, 1, NULL);
@@ -127,7 +128,7 @@ int main(void)
     table_scan_end(&scan);
     unsigned next = 133;
     assert(!table_range(a, 133, 19000, visit, &next) && next == 19001);
-    uint32_t pages = d.page_count;
+    uint32_t pages = d.disk.page_count;
     for (unsigned i = 0; i < ROWS; i++) {
         unsigned k = i * 3571 % ROWS;
         assert(!table_delete(a, k));
@@ -135,20 +136,20 @@ int main(void)
     }
     TableInfo m;
     assert(!catalog_info(a, &m) && !m.root && !m.first && !m.last);
-    assert(!disk_close(&d) && !disk_open(&d, "engine.db"));
-    assert(!catalog_open(&d, "users", &a));
+    assert(!database_close(&d) && !database_open(&d, "engine.db"));
+    assert(!database_open_table(&d, "users", &a));
     for (unsigned i = 0; i < 500; i++) {
         v[1].integer = i;
         assert(!table_insert(a, v, 4, &r));
     }
-    assert(d.page_count == pages);
+    assert(d.disk.page_count == pages);
     next = 0;
     assert(!table_range(a, 0, UINT32_MAX, visit, &next) && next == 500);
-    assert(!disk_close(&d));
+    assert(!database_close(&d));
     FILE *f = fopen("engine.db", "r+b");
     assert(f);
     assert(fputc(0, f) == 0);
     assert(!fclose(f));
-    assert(disk_open(&d, "engine.db") == -1);
+    assert(database_open(&d, "engine.db") == -1);
     puts("[PASS] cache, catalog, tuples, B+ tree, persistence and page reuse");
 }

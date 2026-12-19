@@ -17,7 +17,7 @@ static int decode(const Page *p, TableInfo *m)
 int catalog_info(Table t, TableInfo *m)
 {
     Page p;
-    if (buffer_load(t.disk, t.catalog_id, &p))
+    if (buffer_load(&t.db->buffer, t.catalog_id, &p))
         return -1;
     return decode(&p, m);
 }
@@ -25,21 +25,21 @@ int catalog_info(Table t, TableInfo *m)
 int catalog_save(Table t, const TableInfo *m)
 {
     Page p;
-    if (buffer_load(t.disk, t.catalog_id, &p) || p.h.type != CATALOG_PAGE || p.h.owner != m->id)
+    if (buffer_load(&t.db->buffer, t.catalog_id, &p) || p.h.type != CATALOG_PAGE || p.h.owner != m->id)
         return -1;
     memcpy(p.data, m, sizeof *m);
-    return buffer_store(t.disk, &p);
+    return buffer_store(&t.db->buffer, &p);
 }
 
-int catalog_open(DiskManager *d, const char *name, Table *t)
+int catalog_open(Database *d, const char *name, Table *t)
 {
     if (!name || !*name || strlen(name) >= NAME_BYTES)
         return -1;
-    unsigned limit = d->page_count;
-    for (PageId id = d->catalog; id;) {
+    unsigned limit = d->disk.page_count;
+    for (PageId id = d->disk.catalog; id;) {
         Page p;
         TableInfo m;
-        if (!limit-- || buffer_load(d, id, &p) || decode(&p, &m))
+        if (!limit-- || buffer_load(&d->buffer, id, &p) || decode(&p, &m))
             return -1;
         if (!strcmp(name, m.name)) {
             *t = (Table){d, id};
@@ -50,18 +50,18 @@ int catalog_open(DiskManager *d, const char *name, Table *t)
     return RECORD_NOT_FOUND;
 }
 
-int catalog_create(DiskManager *d, const char *name, const Schema *s, Table *t)
+int catalog_create(Database *d, const char *name, const Schema *s, Table *t)
 {
     Table other;
     int rc = catalog_open(d, name, &other);
     if (!rc)
         return RECORD_DUPLICATE;
-    if (rc != RECORD_NOT_FOUND || schema_key(s) < 0 || d->next_table == UINT32_MAX)
+    if (rc != RECORD_NOT_FOUND || schema_key(s) < 0 || d->disk.next_table == UINT32_MAX)
         return -1;
     Page p;
-    if (page_allocate(d, CATALOG_PAGE, d->next_table, &p))
+    if (page_allocate(d, CATALOG_PAGE, d->disk.next_table, &p))
         return -1;
-    TableInfo m = {.id = d->next_table};
+    TableInfo m = {.id = d->disk.next_table};
     m.schema.column_count = s->column_count;
     for (unsigned i = 0; i < s->column_count; i++) {
         const Column *src = &s->columns[i];
@@ -73,12 +73,12 @@ int catalog_create(DiskManager *d, const char *name, const Schema *s, Table *t)
         dest->primary_key = src->primary_key;
     }
     strcpy(m.name, name);
-    p.h.next = d->catalog;
+    p.h.next = d->disk.catalog;
     memcpy(p.data, &m, sizeof m);
-    if (buffer_store(d, &p))
+    if (buffer_store(&d->buffer, &p))
         return -1;
-    d->catalog = p.h.id;
-    d->next_table++;
+    d->disk.catalog = p.h.id;
+    d->disk.next_table++;
     *t = (Table){d, p.h.id};
     return 0;
 }

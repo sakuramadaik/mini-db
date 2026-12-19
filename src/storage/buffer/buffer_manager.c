@@ -1,26 +1,27 @@
 #include "storage/buffer_manager.h"
 
-static int write_back(DiskManager *d, BufferFrame *f)
+static int write_back(BufferManager *b, BufferFrame *f)
 {
-    if (f->dirty && disk_write_page(d, f->page.h.id, &f->page))
+    if (f->dirty && disk_write_page(b->disk, f->page.h.id, &f->page))
         return -1;
     f->dirty = false;
     return 0;
 }
 
-int buffer_flush(DiskManager *d)
+int buffer_flush(BufferManager *b)
 {
+    if (!b->disk)
+        return -1;
     for (unsigned i = 0; i < BUFFER_FRAMES; i++)
-        if (write_back(d, &d->pool->frames[i]))
+        if (write_back(b, &b->frames[i]))
             return -1;
     return 0;
 }
 
-BufferFrame *buffer_pin(DiskManager *d, PageId id)
+BufferFrame *buffer_pin(BufferManager *b, PageId id)
 {
-    if (!id || id >= d->page_count)
+    if (!b->disk || !id || id >= b->disk->page_count)
         return NULL;
-    BufferManager *b = d->pool;
     BufferFrame *v = NULL;
     for (unsigned i = 0; i < BUFFER_FRAMES; i++) {
         BufferFrame *f = &b->frames[i];
@@ -33,10 +34,10 @@ BufferFrame *buffer_pin(DiskManager *d, PageId id)
             v = f;
     }
     b->misses++;
-    if (!v || write_back(d, v))
+    if (!v || write_back(b, v))
         return NULL;
     Page p;
-    if (disk_read_page(d, id, &p) || p.h.id != id)
+    if (disk_read_page(b->disk, id, &p) || p.h.id != id)
         return NULL;
     *v = (BufferFrame){.page = p, .pins = 1, .used = b->hits + b->misses};
     return v;
@@ -50,9 +51,9 @@ void buffer_unpin(BufferFrame *f, bool dirty)
     }
 }
 
-int buffer_load(DiskManager *d, PageId id, Page *p)
+int buffer_load(BufferManager *b, PageId id, Page *p)
 {
-    BufferFrame *f = buffer_pin(d, id);
+    BufferFrame *f = buffer_pin(b, id);
     if (!f)
         return -1;
     *p = f->page;
@@ -60,9 +61,9 @@ int buffer_load(DiskManager *d, PageId id, Page *p)
     return 0;
 }
 
-int buffer_store(DiskManager *d, const Page *p)
+int buffer_store(BufferManager *b, const Page *p)
 {
-    BufferFrame *f = buffer_pin(d, p->h.id);
+    BufferFrame *f = buffer_pin(b, p->h.id);
     if (!f)
         return -1;
     f->page = *p;
@@ -70,10 +71,12 @@ int buffer_store(DiskManager *d, const Page *p)
     return 0;
 }
 
-bool buffer_can_replace(const DiskManager *d)
+bool buffer_can_replace(const BufferManager *b)
 {
+    if (!b->disk)
+        return false;
     for (size_t i = 0; i < BUFFER_FRAMES; i++)
-        if (!d->pool->frames[i].pins)
+        if (!b->frames[i].pins)
             return true;
     return false;
 }

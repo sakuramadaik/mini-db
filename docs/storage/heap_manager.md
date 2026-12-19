@@ -55,7 +55,7 @@ first = 2                     last = 8
 
 ## 4. 公開 API
 
-全関数に `DiskManager *d` とテーブル情報へのポインタ `m` を渡す。以下の例で `row` は `Tuple`、`rid` は `RecordId` を表す。
+行操作の関数に `Database *d` とテーブル情報へのポインタ `m` を渡す。以下の例で `row` は `Tuple`、`rid` は `RecordId` を表す。
 
 | 呼び出し例 | 入出力と動作 |
 | --- | --- |
@@ -126,7 +126,7 @@ Record Manager → 索引に 100 → {5, 2} を登録し、カタログを更新
 
 ## 6. 制約・注意事項
 
-- Heap Manager が更新する `TableInfo` は呼び出し元から渡されたコピー。カタログへの反映は Record Manager が `catalog_save` で行う。ファイルへの同期は [Disk Manager](disk_manager.md) が担当する。
+- Heap Manager が更新する `TableInfo` は呼び出し元から渡されたコピー。カタログへの反映は Record Manager が `catalog_save` で行う。同期の順序は [Database Manager](foundation.md) が管理する。
 - 内部関数 `load` は `owner == m->id` と `type == HEAP_PAGE` を確認する。ただし削除済みのスロットは再利用されるため、古い `RecordId` が同じ行を指す保証はない。
 - 複数ページの変更をまとめて取り消す仕組みは未実装。途中で書き込みに失敗すると、前後のリンクが片方しか更新されていない場合がある。
 

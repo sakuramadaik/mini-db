@@ -1,14 +1,5 @@
 #pragma once
 #include "storage/catalog_manager.h"
-#include "storage/buffer_manager.h"
-#include "storage/free_space_manager.h"
-
-// Open databases own their runtime state. Do not copy a live handle.
-typedef struct {
-    DiskManager disk;
-    BufferManager buffer;
-    FreeSpaceManager fsm;
-} Database;
 
 int database_open(Database *db, const char *path);
 int database_sync(Database *db);

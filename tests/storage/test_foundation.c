@@ -42,20 +42,20 @@ static void check_scan(Table t, const unsigned *keys, size_t count)
     assert(table_scan_next(&scan, &row, &rid) == SCAN_ERROR);
 }
 
-static void check_allocator(DiskManager *d)
+static void check_allocator(Database *d)
 {
     Page p;
     assert(!page_allocate(d, HEAP_PAGE, 1, &p));
     PageId id = p.h.id;
-    uint32_t count = d->page_count;
-    BufferFrame *held = buffer_pin(d, id);
+    uint32_t count = d->disk.page_count;
+    BufferFrame *held = buffer_pin(&d->buffer, id);
     assert(held && page_release(d, id) == -1);
     buffer_unpin(held, false);
     assert(!page_release(d, id));
     assert(page_release(d, id) == -1);
     assert(!page_allocate(d, LEAF_PAGE, 2, &p));
     assert(p.h.id == id && p.h.owner == 2 && p.h.type == LEAF_PAGE);
-    assert(d->page_count == count && !page_release(d, id));
+    assert(d->disk.page_count == count && !page_release(d, id));
 }
 
 int main(void)
@@ -63,7 +63,8 @@ int main(void)
     Database db;
     Table t, other;
     assert(!database_open(&db, "foundation.db"));
-    check_allocator(&db.disk);
+    assert(db.buffer.disk == &db.disk);
+    check_allocator(&db);
     assert(!database_create_table(&db, "t", &schema, &t));
     assert(!database_create_table(&db, "other", &schema, &other));
     check_scan(t, NULL, 0);
@@ -82,22 +83,23 @@ int main(void)
     insert(other, 9, "separate");
     // A broken link must not silently truncate a scan.
     Page saved, broken;
-    assert(!buffer_load(&db.disk, first.page_id, &saved));
+    assert(!buffer_load(&db.buffer, first.page_id, &saved));
     broken = saved;
     broken.h.next = 0;
-    assert(!buffer_store(&db.disk, &broken));
+    assert(!buffer_store(&db.buffer, &broken));
     TableScan scan;
     Tuple row;
     RecordId rid;
     assert(!table_scan_begin(t, &scan));
     assert(table_scan_next(&scan, &row, &rid) == SCAN_ERROR);
     table_scan_end(&scan);
-    assert(!buffer_store(&db.disk, &saved));
+    assert(!buffer_store(&db.buffer, &saved));
     assert(!table_delete(t, 9));
     check_scan(t, (unsigned[]){2, 4}, 2);
     assert(!database_sync(&db) && !database_close(&db));
 
     assert(!database_open(&db, "foundation.db"));
+    assert(db.buffer.disk == &db.disk);
     assert(!database_open_table(&db, "t", &t));
     TableInfo info;
     assert(!catalog_info(t, &info) && !fsm_ready(&db.fsm, info.id));
@@ -124,5 +126,11 @@ int main(void)
     assert(!table_delete(t, 7));
     check_scan(t, NULL, 0);
     assert(!database_close(&db));
+    assert(!db.buffer.disk);
+    assert(database_sync(&db) == -1);
+    assert(database_close(&db) == -1);
+    assert(database_open_table(&db, "t", &t) == RECORD_ERROR);
+    assert(!buffer_pin(&db.buffer, 1));
+    assert(!buffer_can_replace(&db.buffer));
     puts("[PASS] database lifecycle, allocator, heap scan and free-space map");
 }
