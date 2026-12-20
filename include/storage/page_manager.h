@@ -11,6 +11,8 @@ enum PageType { FREE_PAGE = 1, CATALOG_PAGE, HEAP_PAGE, LEAF_PAGE, BRANCH_PAGE }
 typedef struct {
     PageId id, owner, prev, next;
     uint16_t type, count, lower, upper;
+    LSN page_lsn;
+    uint32_t checksum, reserved;
 } PageHeader;
 #define PAGE_HEADER_SIZE sizeof(PageHeader)
 #define PAYLOAD (PAGE_SIZE - PAGE_HEADER_SIZE)
@@ -20,7 +22,7 @@ typedef struct {
     PageHeader h;
     uint8_t data[PAYLOAD];
 } Page;
-_Static_assert(sizeof(Page) == PAGE_SIZE && PAGE_HEADER_SIZE == 24, "page format");
+_Static_assert(sizeof(Page) == PAGE_SIZE && PAGE_HEADER_SIZE == 40, "page format");
 typedef struct {
     uint16_t size;
     uint8_t bytes[PAYLOAD];

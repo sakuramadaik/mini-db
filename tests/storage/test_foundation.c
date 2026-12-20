@@ -6,11 +6,18 @@
 #include <stdio.h>
 #include <string.h>
 
+// Two length fields, a uint32 key and the string terminator.
+enum {
+    ROW_OVERHEAD = 2 * 2 + 4 + 1,
+    MAX_TEXT = MAX_TUPLE_SIZE - ROW_OVERHEAD,
+    HALF_TEXT = PAYLOAD / 2 - SLOT_BYTES - ROW_OVERHEAD
+};
+
 static const Schema schema = {
     .column_count = 2,
     .columns = {
         {.name = "id", .type = TYPE_INT, .primary_key = true},
-        {.name = "text", .type = TYPE_VARCHAR, .size = 4059},
+        {.name = "text", .type = TYPE_VARCHAR, .size = MAX_TEXT},
     },
 };
 
@@ -69,16 +76,16 @@ int main(void)
     assert(!database_create_table(&db, "other", &schema, &other));
     check_scan(t, NULL, 0);
 
-    // Two 2032-byte tuples and two slots exactly fill the first page.
-    char text[4060];
+    // Two equal tuples and two slots exactly fill the first page.
+    char text[MAX_TEXT + 1];
     memset(text, 'x', sizeof text);
-    text[2023] = 0;
+    text[HALF_TEXT] = 0;
     RecordId first = insert(t, 9, text);
     RecordId second = insert(t, 2, text);
-    text[2023] = 'x';
-    text[2040] = 0; // Only 2015 bytes remain available for another tuple.
+    text[HALF_TEXT] = 'x';
+    text[2040] = 0; // Only 1999 bytes remain available for another tuple.
     RecordId third = insert(t, 4, text);
-    text[2023] = 0;
+    text[HALF_TEXT] = 0;
     assert(first.page_id == second.page_id && third.page_id != first.page_id);
     insert(other, 9, "separate");
     // A broken link must not silently truncate a scan.
@@ -110,10 +117,10 @@ int main(void)
 
     Value v[] = {{.type = TYPE_INT, .integer = 7}, {.type = TYPE_VARCHAR, .text = ""}};
     assert(!table_update(t, 7, v, 2));
-    assert(fsm_find(&db.fsm, info.id, 2019) == first.page_id);
-    text[2023] = 'x';
+    assert(fsm_find(&db.fsm, info.id, HALF_TEXT - SLOT_BYTES) == first.page_id);
+    text[HALF_TEXT] = 'x';
     text[2040] = 'x';
-    text[4059] = 0;
+    text[MAX_TEXT] = 0;
     v[1].text = text;
     assert(!table_update(t, 7, v, 2));
     check_scan(t, (unsigned[]){2, 4, 7}, 3);

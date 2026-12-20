@@ -75,7 +75,7 @@ int tuple_encode(const Schema *s, const Value *v, size_t count, Tuple *t)
 
 int tuple_decode(const Schema *s, const Tuple *t, Value *v, size_t count)
 {
-    if (!v || schema_key(s) < 0 || count < s->column_count || t->size > PAYLOAD)
+    if (!v || schema_key(s) < 0 || count < s->column_count || t->size > MAX_TUPLE_SIZE)
         return -1;
     size_t pos = 0;
     for (unsigned i = 0; i < s->column_count; i++, v++) {

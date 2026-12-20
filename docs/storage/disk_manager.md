@@ -44,6 +44,9 @@ Disk Manager は、DB ファイルを **1 ページ（4,096 バイト）単位**
 | `free_head` | `free_head` | 再利用できる空きページのリストの先頭 ID |
 | `page_count` | `count` | 総ページ数。オープン時はファイルサイズから求めた値と照合する |
 | `next_table` | `next_table` | 次に割り当てるテーブル ID |
+| `metadata_lsn` | `metadata_lsn` | 管理情報の LSN |
+| `database_id` | `database_id` | DB ごとに生成する 16 バイトの識別子 |
+| — | `checksum` | [v2 の CRC32C](file_format.md) |
 | — | `magic` | mini-db のファイルを識別する値 |
 | — | `version` | ファイル形式のバージョン |
 | — | `size` | 1 ページのバイト数 |
@@ -94,6 +97,8 @@ flowchart TD
 書き込み  ファイルの指定位置 ◀── pwrite ── 呼び出し側の buf
 ```
 
+読み込み後に CRC32C と通常ページの ID を検証する。書き込み時は転送前に CRC32C を再計算する。
+
 1. ページ ID から開始位置を求める。書き込み時は、指定 ID が総ページ数未満であることも確認する。
 2. 1 回の入出力で 4,096 バイトに届かなければ、処理済みの分だけ位置を進めて残りを転送する。
 3. シグナルによる中断（`EINTR`）は再試行する。途中で転送量が 0 になった場合や、ほかのエラーが起きた場合は失敗する。
@@ -128,7 +133,7 @@ sequenceDiagram
     participant FSM as Free Space Manager
     DB->>BM: buffer_flush
     loop 変更済みページごと
-        BM->>DM: disk_write_page
+        BM->>DM: file_write_frame
     end
     DB->>DM: file_sync_db
     opt database_close の場合

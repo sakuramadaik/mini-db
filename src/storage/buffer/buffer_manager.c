@@ -1,4 +1,5 @@
 #include "storage/buffer_manager.h"
+#include "../disk/file_io.h"
 
 static bool available(const BufferManager *b)
 {
@@ -7,7 +8,7 @@ static bool available(const BufferManager *b)
 
 static int write_back(BufferManager *b, BufferFrame *f)
 {
-    if (f->dirty && disk_write_page(b->disk, f->page.h.id, &f->page))
+    if (f->dirty && file_write_frame(b->disk, &f->page))
         return -1;
     f->dirty = false;
     return 0;

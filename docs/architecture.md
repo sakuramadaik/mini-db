@@ -34,4 +34,4 @@ mini-db は、複数のテーブルを 1 つの DB ファイルに保存する�
 
 各処理で必要なページは Buffer Manager が提供し、キャッシュにない場合は Disk Manager がファイルから読み込む。
 
-保存形式と制約は[ストレージエンジン v1](storage/engine.md)を参照。
+保存形式と制約は[ストレージエンジン v2](storage/engine.md)を参照。

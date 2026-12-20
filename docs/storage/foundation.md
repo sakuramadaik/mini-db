@@ -12,7 +12,7 @@
 4. `database_sync(&db)` は変更ページ、ファイルヘッダーの順に書き出し、OS に同期を要求する。
 5. `database_close(&db)` は通常は同期し、[トランザクション](transaction_manager.md) が残っていれば ROLLBACK する。取り消しに失敗した場合は再試行できるよう DB を開いたまま返す。
 
-[Database](../../include/storage/database.h) はディスク、キャッシュ、FSM、トランザクション管理情報を所有する。内部に自分のメンバへのポインタがあるため、開いている間はコピー・移動しない。Table と走査は DB を閉じるまで有効。キャッシュは `db.buffer.disk` から `db.disk` を参照する。Disk Manager はキャッシュや FSM への参照を持たない。ファイル形式は v1 のまま。
+[Database](../../include/storage/database.h) はディスク、キャッシュ、FSM、トランザクション管理情報を所有する。内部に自分のメンバへのポインタがあるため、開いている間はコピー・移動しない。Table と走査は DB を閉じるまで有効。キャッシュは `db.buffer.disk` から `db.disk` を参照する。Disk Manager はキャッシュや FSM への参照を持たない。[ファイル形式は v2](file_format.md) のみ対応。
 
 ## Page Allocator
 

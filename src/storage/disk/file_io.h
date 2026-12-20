@@ -1,5 +1,8 @@
 #pragma once
-#include "storage/disk_manager.h"
+#include "storage/page_manager.h"
+
+// Refresh the cached checksum when writing back a mutable frame.
+int file_write_frame(DiskManager *disk, Page *page);
 
 // File operations only. The database layer orders cache flush and header sync.
 int file_open_db(DiskManager *disk, const char *path);

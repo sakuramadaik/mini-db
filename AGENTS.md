@@ -1,7 +1,8 @@
 # mini-db 作業ガイド
 
 C11 で実装する学習用 DBMS。全体像は [アーキテクチャ](docs/architecture.md)、
-保存形式と制約は [ストレージエンジン](docs/storage/engine.md) を参照する。
+[v2 の物理配置](docs/storage/file_format.md) と [保存形式テスト](tests/storage/test_format_v2.c) を参照。
+制約は [ストレージエンジン](docs/storage/engine.md) を参照する。
 ストレージ v2 の実装時は [実装計画書](docs/implementation/storage_v2.md) で対象フェーズの方針・完了条件を確認する。
 
 

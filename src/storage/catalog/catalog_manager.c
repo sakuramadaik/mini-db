@@ -4,7 +4,8 @@
 #include <string.h>
 
 _Static_assert(sizeof(TableInfo) <= PAYLOAD, "schema must fit a catalog page");
-_Static_assert(sizeof(TableInfo) == 2324, "catalog format");
+_Static_assert(sizeof(Column) == 70 && sizeof(Schema) == 2244 &&
+               sizeof(TableInfo) == 2324, "catalog format");
 static int decode(const Page *p, TableInfo *m)
 {
     memcpy(m, p->data, sizeof *m);
