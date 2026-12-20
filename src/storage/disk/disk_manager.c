@@ -57,9 +57,10 @@ int file_open_db(DiskManager *dm, const char *path, bool *created)
         return -1;
     }
 
-    if (disk_get_page_count(dm, &dm->page_count))
+    struct stat st;
+    if (fstat(dm->fd, &st))
         goto fail;
-    *created = !dm->page_count;
+    *created = st.st_size == 0;
     if (*created) {
         dm->catalog = dm->free_head = 0;
         dm->next_table = 1;
@@ -76,11 +77,11 @@ int file_open_db(DiskManager *dm, const char *path, bool *created)
         if (disk_read_page(dm, 0, &h))
             goto fail;
         if (h.magic != DB_MAGIC || h.version != DB_VERSION || h.size != PAGE_SIZE ||
-            h.count != dm->page_count || h.catalog >= h.count || h.free_head >= h.count ||
-            !h.next_table) {
+            !memcmp(h.database_id, (uint8_t[DATABASE_ID_SIZE]){0}, DATABASE_ID_SIZE)) {
             errno = EINVAL;
             goto fail;
         }
+        dm->page_count = h.count;
         dm->catalog = h.catalog;
         dm->free_head = h.free_head;
         dm->next_table = h.next_table;
@@ -295,6 +296,19 @@ int file_truncate_pages(DiskManager *disk, PageId count)
 {
     if (!count || count > disk->page_count ||
         ftruncate(disk->fd, (off_t)count * PAGE_SIZE))
+        return -1;
+    disk->page_count = count;
+    return 0;
+}
+
+// A torn last page prevents disk_get_page_count until recovery repairs the size.
+int file_recover_size(DiskManager *disk, PageId count, PageId high_water)
+{
+    struct stat st;
+    off_t size = (off_t)count * PAGE_SIZE;
+    if (fstat(disk->fd, &st) || st.st_size > (off_t)high_water * PAGE_SIZE)
+        return -1;
+    if (size != st.st_size && ftruncate(disk->fd, size))
         return -1;
     disk->page_count = count;
     return 0;

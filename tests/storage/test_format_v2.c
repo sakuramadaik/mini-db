@@ -74,9 +74,8 @@ static void check_images(void)
 
     flip_byte(8191);
     assert(!database_open(&db, "v2.db"));
-    assert(buffer_load(&db.buffer, pid, &p) == -1 && errno == EBADMSG);
+    assert(!buffer_load(&db.buffer, pid, &p) && p.h.page_lsn == redo);
     assert(!database_close(&db));
-    flip_byte(8191);
     flip_byte(48);
     assert(database_open(&db, "v2.db") == -1 && errno == EBADMSG);
 }

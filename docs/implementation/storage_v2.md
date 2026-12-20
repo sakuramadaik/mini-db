@@ -19,7 +19,7 @@
 | 3 | [Log Manager](../storage/log_manager.md) | 完了 |
 | 4 | [UNDO・REDO の記録と WAL 制御](../../tests/storage/test_wal.c) | 完了 |
 | 5 | ROLLBACK と補償ログ（CLR） | 完了 |
-| 6 | Recovery Manager | 未着手 |
+| 6 | [Recovery Manager](../storage/recovery_manager.md) | 完了 |
 | 7 | Checkpoint Manager と NO-FORCE | 未着手 |
 | 8 | 障害試験と設計書整備 | 未着手 |
 
@@ -117,8 +117,10 @@ Database Manager は物理オープン後に DB と WAL の対応を確認し、
 2. **REDO** で未確定分を含む履歴と CLR を LSN 順に再現する。破損ページの PageLSN は信用せず、再利用・拡張・縮小を考慮して完全なイメージから復元する。
 3. **UNDO** で未確定 TX の未取消分を逆順に戻す。復旧中も CLR と END を記録する。
 
-- [ ] 確定済みの変更が残り、未確定の変更は消える。ROLLBACK 途中と復旧途中の再停止からも同じ結果になる。
-- [ ] ファイルサイズやヘッダーの不一致、ページ再利用、索引分割・結合を検証する。安全に復元できない場合は利用を開始しない。
+- [x] 確定済みの変更が残り、未確定の変更は消える。ROLLBACK 途中と復旧途中の再停止からも同じ結果になる。
+- [x] ファイルサイズやヘッダーの不一致、ページ再利用、索引分割・結合を検証する。安全に復元できない場合は利用を開始しない。
+
+[異常終了テスト](../../tests/storage/test_recovery.c) で REDO 書き込み後、CLR・CLR_META 同期後の再停止を検証する。
 
 ## Phase 7　Checkpoint Manager と NO-FORCE
 

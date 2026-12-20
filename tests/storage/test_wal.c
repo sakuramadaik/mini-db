@@ -109,7 +109,8 @@ static void check_failures(Database *db)
     assert(transaction_rollback(db) == -1 && database_sync(db) == -1);
     assert(buffer_load(&db->buffer, 1, &p) == -1);
     assert(database_close(db) == -1);
-    assert(database_open(db, "wal.db") == -1);
+    assert(!database_open(db, "wal.db") && !db->log.history.active);
+    assert(!database_close(db));
 }
 
 int main(void)

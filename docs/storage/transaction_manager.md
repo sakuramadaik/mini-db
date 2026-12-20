@@ -48,6 +48,6 @@ stateDiagram-v2
 3. BEGIN の LSN と開始時の管理情報を CLR_META に記録・同期する。追加ページを切り詰め、管理情報を戻す。ヘッダーの LSN には CLR_META の LSN を使う。
 4. DB を同期し、END を追記・同期して TX_IDLE に戻る。
 
-失敗時は同じ DB ハンドルで `transaction_rollback` を再実行する。ページの書き込みに成功してから UNDO の残り件数を減らす。追記済みの CLR は LSN を保持して再利用し、END の同期だけが失敗した場合は同期だけを再試行する。プロセス再起動後の自動復旧は Phase 6 で導入予定。
+失敗時は同じ DB ハンドルで `transaction_rollback` を再実行する。ページの書き込みに成功してから UNDO の残り件数を減らす。追記済みの CLR は LSN を保持して再利用し、END の同期だけが失敗した場合は同期だけを再試行する。再起動時には [Recovery Manager](recovery_manager.md) が未処理の UNDO を再構成する。
 
 [補償ログと再試行のテスト](../../tests/storage/test_clr.c)

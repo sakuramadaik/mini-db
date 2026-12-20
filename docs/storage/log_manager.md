@@ -1,7 +1,7 @@
 # Log Manager
 
 [Phase 3](../implementation/storage_v2.md) では単一 TX の履歴を `<DBパス>.wal` に保存する。
-Phase 4 から DB を開く際に WAL も開く。既存 DB に対応する WAL がない場合や、未完了の TX が残っている場合は起動を拒否する。
+既存 DB に対応する WAL がなければ起動を拒否する。未完了 TX は [Recovery Manager](recovery_manager.md) が起動時に取り消す。
 
 ## 処理の流れ
 

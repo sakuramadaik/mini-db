@@ -1,5 +1,6 @@
 #include "storage/database_manager.h"
 #include "../disk/file_io.h"
+#include "../recovery/recovery_manager.h"
 
 int database_open(Database *db, const char *path)
 {
@@ -8,16 +9,16 @@ int database_open(Database *db, const char *path)
     if (!path || file_open_db(&db->disk, path, &created))
         return -1;
     int rc = (created ? log_create : log_open)(&db->log, path, db->disk.database_id);
-    // Until recovery is available, never expose an unfinished transaction.
-    if (rc || db->log.history.active || db->disk.metadata_lsn > db->log.history.last_lsn) {
+    db->buffer.disk = &db->disk;
+    db->buffer.transaction = &db->transaction;
+    if (rc || (!created && recovery_run(db))) {
         if (!rc)
             log_abandon(&db->log);
         file_close_db(&db->disk);
+        db->buffer = (BufferManager){0};
         return -1;
     }
     db->transaction.transaction_id = db->log.history.last_tx_id;
-    db->buffer.disk = &db->disk;
-    db->buffer.transaction = &db->transaction;
     return 0;
 }
 
