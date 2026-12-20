@@ -216,3 +216,12 @@ int file_sync_db(DiskManager *dm)
         return -1;
     return fsync(dm->fd);
 }
+
+int file_truncate_pages(DiskManager *disk, PageId count)
+{
+    if (!count || count > disk->page_count ||
+        ftruncate(disk->fd, (off_t)count * PAGE_SIZE))
+        return -1;
+    disk->page_count = count;
+    return 0;
+}

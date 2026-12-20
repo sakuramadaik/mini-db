@@ -25,7 +25,7 @@ int table_range(Table t, uint32_t lo, uint32_t hi, RangeVisit visit, void *ctx)
     return index_range(t.db, &m, lo, hi, visit, ctx);
 }
 
-int table_insert(Table t, const Value *v, size_t count, RecordId *r)
+static int insert_row(Table t, const Value *v, size_t count, RecordId *r)
 {
     TableInfo m;
     Tuple row;
@@ -46,7 +46,7 @@ int table_insert(Table t, const Value *v, size_t count, RecordId *r)
     return catalog_save(t, &m);
 }
 
-int table_update(Table t, uint32_t key, const Value *v, size_t count)
+static int update_row(Table t, uint32_t key, const Value *v, size_t count)
 {
     TableInfo m;
     Tuple row;
@@ -73,7 +73,7 @@ int table_update(Table t, uint32_t key, const Value *v, size_t count)
     return catalog_save(t, &m);
 }
 
-int table_delete(Table t, uint32_t key)
+static int delete_row(Table t, uint32_t key)
 {
     TableInfo m;
     RecordId r;
@@ -85,4 +85,19 @@ int table_delete(Table t, uint32_t key)
     if (index_remove(t.db, &m, key) || heap_delete(t.db, &m, r))
         return -1;
     return catalog_save(t, &m);
+}
+
+int table_insert(Table t, const Value *v, size_t count, RecordId *r)
+{
+    return transaction_write_result(&t.db->transaction, insert_row(t, v, count, r));
+}
+
+int table_update(Table t, uint32_t key, const Value *v, size_t count)
+{
+    return transaction_write_result(&t.db->transaction, update_row(t, key, v, count));
+}
+
+int table_delete(Table t, uint32_t key)
+{
+    return transaction_write_result(&t.db->transaction, delete_row(t, key));
 }

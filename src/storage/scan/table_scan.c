@@ -8,6 +8,7 @@ int table_scan_begin(Table table, TableScan *scan)
     TableInfo info;
     if (!table.db || !table.db->buffer.disk || catalog_info(table, &info))
         return SCAN_ERROR;
+    scan->rollback_generation = table.db->rollback_generation;
     scan->cursor = heap_cursor(table.db, &info);
     return 0;
 }
@@ -15,6 +16,10 @@ int table_scan_begin(Table table, TableScan *scan)
 int table_scan_next(TableScan *scan, Tuple *row, RecordId *rid)
 {
     if (!scan || !scan->cursor.db || !scan->cursor.db->buffer.disk || !row || !rid)
+        return SCAN_ERROR;
+    // A scan may still hold a local copy of a rolled-back page.
+    Database *db = scan->cursor.db;
+    if (db->transaction.state == TX_FAILED || scan->rollback_generation != db->rollback_generation)
         return SCAN_ERROR;
     for (;;) {
         if (!scan->loaded) {

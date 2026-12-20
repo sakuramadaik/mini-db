@@ -37,6 +37,7 @@ Buffer Manager は DB ファイルのページをメモリに保持し、同じ�
 | メンバ | 意味 |
 | --- | --- |
 | `disk` | 物理入出力を依頼する Disk Manager へのポインタ |
+| `transaction` | [Transaction Manager](transaction_manager.md) への参照。更新可能なフレームを渡す前に UNDO を登録する |
 | `frames` | `BufferFrame` の配列。現在は `BUFFER_FRAMES` = 16 |
 | `hits` | 要求したページがキャッシュにあった回数 |
 | `misses` | 有効範囲内のページ ID を要求し、キャッシュになかった回数。候補不足や読み込み失敗も含む |
@@ -54,6 +55,8 @@ Buffer Manager は DB ファイルのページをメモリに保持し、同じ�
 | `buffer_flush(d)` | 変更済みページをまとめて書き戻す | 成功時 0、失敗時 -1 |
 | `buffer_load(d, id, &page)` | キャッシュから呼び出し元の `page` にコピーする | 同上 |
 | `buffer_store(d, &page)` | `page.h.id` に対応するフレームにコピーし、Dirty にする | 同上 |
+| `buffer_has_pins(d)` | トランザクション境界で pin が残っているか調べる | 真偽値 |
+| `buffer_discard_all(d)` | ROLLBACK 用。pin が残っていれば拒否する | 成功時 0、失敗時 -1 |
 | `buffer_can_replace(d)` | pin されていないフレームがあるか調べる | 真偽値 |
 
 ページの確保・解放は [Page Allocator](foundation.md) が担当する。

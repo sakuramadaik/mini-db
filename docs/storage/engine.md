@@ -11,7 +11,7 @@
 3. `table_insert` にスキーマ順の Value 配列を渡す。検索は `table_find` → `table_read` → `tuple_decode` の順で行う。復号後の文字列は Tuple 内を指す。
 4. `table_update` は主キーを維持して行全体を更新する。行が移動する場合があるため、更新後は主キーで再検索する。削除した RecordId は再利用される。
 5. `table_range` は閉区間を昇順に走査する。コールバック内でテーブルを変更しない。非ゼロの戻り値は呼び出し元にそのまま返る。
-6. `database_sync` で書き戻しと fsync を行う。`database_close` も同期する。いずれも戻り値を確認する。
+6. `database_sync` で書き戻しと fsync を行う。未確定のトランザクションを残して `database_close` すると取り消される。いずれも戻り値を確認する。
 
 通常の成功は RECORD_OK (0)。検索対象なしは RECORD_NOT_FOUND、重複は RECORD_DUPLICATE、型違い・不正な入力・入出力失敗は RECORD_ERROR。旧 API が作成した v1 形式のテーブルは、`database_open_table` に `__default` を指定して開ける。
 
@@ -31,4 +31,4 @@
 
 - 型の追加時は schema.h、schema_key、tuple_encode/decode と往復テストを一緒に更新する。主キーの型を増やす場合は索引の比較・格納方法も変更する。
 - v1 は同一 ABI・エンディアンを前提とする。永続構造の配置や索引の次数を変更する際は DB_VERSION と移行方法を見直す。旧ファイルは自動変換しない。
-- 単一プロセス・単一スレッド用。WAL とトランザクションは未実装であり、複数ページ更新中の I/O 障害や異常終了に対する原子性は保証しない。
+- 単一プロセス・単一スレッド用。[明示的トランザクション](transaction_manager.md) に対応。WAL は未実装のため、複数ページ更新中の I/O 障害や異常終了に対する原子性は保証しない。
