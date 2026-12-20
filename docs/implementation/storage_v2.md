@@ -16,7 +16,7 @@
 | --- | --- | --- |
 | 1 | [DB ファイル形式 v2](../storage/file_format.md) | 完了 |
 | 2 | [明示的トランザクション](../storage/transaction_manager.md) | 完了 |
-| 3 | Log Manager | 未着手 |
+| 3 | [Log Manager](../storage/log_manager.md) | 完了 |
 | 4 | UNDO・REDO の記録と WAL 制御 | 未着手 |
 | 5 | ROLLBACK と補償ログ（CLR） | 未着手 |
 | 6 | Recovery Manager | 未着手 |
@@ -69,7 +69,7 @@ Transaction Manager に TX ID を追加する。Buffer Manager のコピー更�
 - [x] ACTIVE 中の更新失敗は FAILED に遷移し、COMMIT を拒否する。ROLLBACK で元に戻る。
 - [x] 既存テストを明示的 BEGIN に移行し、ページ解放・再利用を含む更新経路と読み取り経路を検証する。
 
-[Phase 2 の検証例](../../tests/storage/test_explicit_tx.c)。TX ID は現在のオープン期間内で連番。再起動時の復元は Phase 3 で行う。
+[Phase 2 の検証例](../../tests/storage/test_explicit_tx.c)。TX ID は現在のオープン期間内で連番。Phase 3 では WAL 単体で採番を復元し、Phase 4 で DB 更新と接続する。
 
 ## Phase 3　Log Manager
 
@@ -85,9 +85,9 @@ Transaction Manager に TX ID を追加する。Buffer Manager のコピー更�
 | CLR / CLR_META | 取消結果と対応する UNDO または BEGIN の LSN |
 | CHECKPOINT | 同期済みの復旧基準点 |
 
-- [ ] 64 KiB を超える連続追記、再読込、指定 LSN までの同期、再起動時の採番を検証する。
-- [ ] 長さ、LSN の連続性、CRC32C、Database ID を検証する。別 DB の WAL や必要な WAL の欠落を拒否する。
-- [ ] 未完の末尾と安全に判定できる場合だけ有効な境界まで切り詰める。途中の破損や判断不能な異常を黙って捨てない。
+- [x] 64 KiB を超える連続追記、再読込、指定 LSN までの同期、再起動時の採番を検証する。
+- [x] 長さ、LSN の連続性、CRC32C、Database ID を検証する。別 DB の WAL や必要な WAL の欠落を拒否する。
+- [x] 未完の末尾と安全に判定できる場合だけ有効な境界まで切り詰める。途中の破損や判断不能な異常を黙って捨てない。
 
 ## Phase 4　UNDO・REDO の記録と WAL 制御
 

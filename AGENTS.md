@@ -37,6 +37,7 @@ C11 で実装する学習用 DBMS。全体像は [アーキテクチャ](docs/ar
 | 調べたいこと | 実装 |
 | --- | --- |
 | BEGIN・COMMIT・ROLLBACK | [transaction_manager.c](src/storage/transaction/transaction_manager.c) · [テスト](tests/storage/test_transaction.c) |
+| WAL 単体 | [log_manager.c](src/storage/log/log_manager.c) · [テスト](tests/storage/test_log_manager.c) |
 | DB の開閉・同期 | [database_manager.c](src/storage/database/database_manager.c) |
 | 空きページの再利用 | [page_allocator.c](src/storage/allocator/page_allocator.c) |
 | 空き容量の検索 | [free_space_manager.c](src/storage/fsm/free_space_manager.c) |

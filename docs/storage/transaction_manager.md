@@ -4,7 +4,7 @@
 
 1 つの Database で同時に開始できるトランザクションは 1 つ。明示的に BEGIN した範囲で、行操作とテーブル作成をまとめて取り消せる。テーブル作成・行更新・ページ確保と解放には BEGIN が必須。IDLE ではテーブル取得、検索、全件走査が可能。自動コミットは行わない。
 
-`transaction_id` は DB を開いた時点で 0。BEGIN 成功時に 1 から順に採番し、COMMIT と ROLLBACK 後も最後の番号を保持する。二重 BEGIN では進まず、64 bit の上限では開始を拒否する。再オープン後の復元は Phase 3 で対応する。[検証例](../../tests/storage/test_explicit_tx.c)
+`transaction_id` は DB を開いた時点で 0。BEGIN 成功時に 1 から順に採番し、COMMIT と ROLLBACK 後も最後の番号を保持する。二重 BEGIN では進まず、64 bit の上限では開始を拒否する。Phase 3 では [Log Manager](log_manager.md) が WAL 上の TX ID を復元する。DB 側との接続は Phase 4。[検証例](../../tests/storage/test_explicit_tx.c)
 
 | 呼び出し | 処理 |
 | --- | --- |
