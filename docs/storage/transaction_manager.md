@@ -8,16 +8,16 @@
 
 | 呼び出し | 処理 |
 | --- | --- |
-| `transaction_begin(&db)` | 先行する変更を同期し、ページ数、カタログ先頭、空きページ先頭、次のテーブル ID を退避 |
-| `transaction_commit(&db)` | 更新ログ → DB 全体（FORCE）→ COMMIT ログの順で同期し、成功後に UNDO を解放 |
-| `transaction_rollback(&db)` | キャッシュと FSM を破棄し、既存ページを復元。追加分を切り詰め、管理情報を戻して同期 |
+| `transaction_begin(&db)` | ページ数、カタログ先頭、空きページ先頭、次のテーブル ID を退避 |
+| `transaction_commit(&db)` | COMMIT レコードまで WAL を同期し（NO-FORCE）、成功後に UNDO を解放 |
+| `transaction_rollback(&db)` | 今回の変更ページと FSM を破棄し、既存ページを復元。追加分を切り詰め、管理情報を戻して同期 |
 
 各 API は成功時 0、失敗時 -1。境界をまたぐ pin は禁止。pin が残ると処理を拒否するため、解除して再試行する。
 
 ```mermaid
 stateDiagram-v2
     TX_IDLE --> TX_ACTIVE: BEGIN
-    TX_ACTIVE --> TX_COMMITTING: DB 同期後に COMMIT 追記
+    TX_ACTIVE --> TX_COMMITTING: COMMIT 追記
     TX_COMMITTING --> TX_IDLE: COMMIT 同期成功
     TX_ACTIVE --> TX_FAILED: 更新や同期の失敗
     TX_ACTIVE --> TX_ABORTING: ROLLBACK
@@ -43,7 +43,7 @@ stateDiagram-v2
 
 補償ログ（CLR）は「取り消した結果」を記録する。例えばページを A → B → C と更新した場合、UNDO は変更前の A を保持する。ROLLBACK では A に戻したページに新しい PageLSN と CRC32C を設定し、CLR に保存する。
 
-1. pin がなければキャッシュを破棄し、TX_ABORTING に移る。FSM を無効化し、ABORT を追記する。
+1. pin がなければ今回の変更ページをキャッシュから破棄し、TX_ABORTING に移る。FSM を無効化し、ABORT を追記する。
 2. UNDO 配列を末尾から処理する。対応する UNDO の LSN と復元ページを CLR に記録し、そこまで WAL を同期する。通常の更新経路を通さずにページを書き戻す。
 3. BEGIN の LSN と開始時の管理情報を CLR_META に記録・同期する。追加ページを切り詰め、管理情報を戻す。ヘッダーの LSN には CLR_META の LSN を使う。
 4. DB を同期し、END を追記・同期して TX_IDLE に戻る。

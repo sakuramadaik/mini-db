@@ -116,7 +116,7 @@ static void check_failed_sync(Database *db, Table t)
     // Simulate a temporary I/O failure without closing the actual descriptor.
     int fd = db->disk.fd;
     db->disk.fd = -1;
-    assert(transaction_commit(db) == -1 && db->transaction.state == TX_FAILED);
+    assert(database_sync(db) == -1 && db->transaction.state == TX_FAILED);
     assert(transaction_rollback(db) == -1 && db->transaction.count);
     db->disk.fd = fd;
     assert(!transaction_rollback(db));
@@ -147,6 +147,7 @@ int main(void)
     assert(!insert(t, 161, "committed"));
     assert(db.transaction.count && !transaction_commit(&db));
     assert(!db.transaction.undo);
+    assert(!database_sync(&db));
     for (unsigned i = 0; i < BUFFER_FRAMES; i++) {
         BufferFrame *frame = &db.buffer.frames[i];
         assert(!frame->dirty);
@@ -159,6 +160,7 @@ int main(void)
     assert(!transaction_begin(&db));
     assert(!table_delete(t, 161));
     assert(!transaction_commit(&db));
+    assert(!database_sync(&db));
     check_steal(&db, t);
     check_structure(&db, t);
     check_failed_sync(&db, t);
@@ -176,5 +178,5 @@ int main(void)
         assert(!table_find(t, i, &rid));
     assert(table_find(t, 161, &rid) == RECORD_NOT_FOUND);
     assert(!database_close(&db));
-    puts("[PASS] transaction, STEAL, physical rollback, page reuse and FORCE");
+    puts("[PASS] transaction, STEAL, physical rollback, page reuse and NO-FORCE");
 }

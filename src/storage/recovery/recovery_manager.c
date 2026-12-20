@@ -1,4 +1,5 @@
 #include "recovery_manager.h"
+#include "storage/checkpoint_manager.h"
 #include "../disk/file_io.h"
 #include "storage/crc32c.h"
 #include <errno.h>
@@ -20,7 +21,7 @@ _Static_assert(sizeof(Metadata) == 16, "WAL metadata layout");
 
 typedef struct {
     Metadata meta;
-    LSN meta_lsn;
+    LSN meta_lsn, checkpoint;
     PageId high_water;
     Image *images;
     size_t capacity;
@@ -80,6 +81,11 @@ static int analyze_page(Analysis *a, uint64_t offset, const LogRecord *r)
         return -1;
     p.h.checksum = crc;
     if (r->type == LOG_UNDO) {
+        // The first before-image after a checkpoint describes its baseline.
+        if (!image->lsn && p.h.page_lsn && p.h.page_lsn < a->checkpoint) {
+            image->lsn = p.h.page_lsn;
+            image->checksum = crc;
+        }
         if (r->page_id >= tx->page_count || image->undo_tx == r->transaction_id ||
             p.h.page_lsn != image->lsn || crc != image->checksum)
             return -1;
@@ -163,6 +169,38 @@ static int by_lsn(const void *left, const void *right)
     return (a->lsn > b->lsn) - (a->lsn < b->lsn);
 }
 
+// The log manager already checked CRCs, sequence numbers and TX chains.
+// Reconstruct the checkpoint metadata without trusting a newer DB header.
+static int analyze_suffix(const LogManager *log, Analysis *a)
+{
+    LogRecord r;
+    a->checkpoint = log->history.checkpoint_lsn;
+    if (log->restart_metadata) {
+        if (log_read(log, log->restart_metadata, &r))
+            return -1;
+        memcpy(&a->meta, r.payload + (r.type == LOG_CLR_META ? sizeof(LSN) : 0), sizeof a->meta);
+        a->meta_lsn = r.lsn;
+        if (!a->meta.count || a->meta.count > a->checkpoint ||
+            a->meta.catalog >= a->meta.count || a->meta.free_head >= a->meta.count ||
+            !a->meta.next_table)
+            return -1;
+    }
+    a->capacity = a->high_water = a->meta.count;
+    a->images = calloc(a->capacity, sizeof(Image));
+    if (!a->images)
+        return -1;
+    for (PageId id = 1; id < a->meta.count; id++)
+        a->images[id].id = id;
+    for (uint64_t pos = log->restart_offset; pos < log->write_offset;
+         pos += LOG_RECORD_HEADER_SIZE + r.size) {
+        if (log_read(log, pos, &r) || analyze(pos, &r, a))
+            return -1;
+    }
+    return 0;
+}
+
+enum { NEED_HISTORY = 1 };
+
 static int redo(Database *db, Analysis *a)
 {
     DiskManager *d = &db->disk;
@@ -176,12 +214,19 @@ static int redo(Database *db, Analysis *a)
         Image image = a->images[id];
         Page p;
         if (!disk_read_page(d, id, &p)) {
+            if (!image.offset && p.h.page_lsn && p.h.page_lsn < a->checkpoint &&
+                (!image.lsn || (image.lsn == p.h.page_lsn && image.checksum == p.h.checksum)))
+                continue;
+            if (!image.offset)
+                return NEED_HISTORY;
             if (p.h.page_lsn > image.lsn)
                 return -1;
             if (p.h.page_lsn == image.lsn && p.h.checksum == image.checksum)
                 continue;
         } else if (errno != EBADMSG && errno != EIO)
             return -1;
+        if (!image.offset)
+            return NEED_HISTORY;
         a->images[pending++] = image;
     }
     if (pending)
@@ -207,13 +252,24 @@ static int redo(Database *db, Analysis *a)
 int recovery_run(Database *db)
 {
     Analysis a = {.meta = {.count = 1, .next_table = 1}, .high_water = 1};
-    int rc = log_scan(&db->log, analyze, &a);
+    int rc = db->log.restart_offset ? analyze_suffix(&db->log, &a)
+                                    : log_scan(&db->log, analyze, &a);
     if (!rc)
         rc = redo(db, &a);
+    // A torn checkpointed page may need an older full image. No data
+    // has been modified yet when redo requests the retained history.
+    if (rc == NEED_HISTORY && a.checkpoint) {
+        free(a.images);
+        free(a.tx.undo);
+        a = (Analysis){.meta = {.count = 1, .next_table = 1}, .high_water = 1};
+        rc = log_scan(&db->log, analyze, &a);
+        if (!rc)
+            rc = redo(db, &a);
+    }
     free(a.images);
     if (rc || !db->log.history.active) {
         free(a.tx.undo);
-        if (rc || file_sync_db(&db->disk))
+        if (rc)
             return -1;
     } else {
         // Resume the same rollback protocol, including WAL-before-data.
@@ -227,5 +283,7 @@ int recovery_run(Database *db)
         }
     }
     uint32_t count;
-    return disk_get_page_count(&db->disk, &count) || count != db->disk.page_count ? -1 : 0;
+    if (disk_get_page_count(&db->disk, &count) || count != db->disk.page_count)
+        return -1;
+    return checkpoint_execute(db);
 }

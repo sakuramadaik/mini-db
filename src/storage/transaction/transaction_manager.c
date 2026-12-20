@@ -29,7 +29,7 @@ int transaction_begin(Database *db)
 {
     if (db->transaction.transaction_id == UINT64_MAX)
         return -1;
-    if (db->transaction.state != TX_IDLE || buffer_has_pins(&db->buffer) || database_sync(db))
+    if (!db->buffer.disk || db->transaction.state != TX_IDLE || buffer_has_pins(&db->buffer))
         return -1;
     const DiskManager *d = &db->disk;
     LSN begin;
@@ -84,8 +84,6 @@ int transaction_commit(Database *db)
 {
     TransactionManager *tx = &db->transaction;
     if (tx->state != TX_ACTIVE || buffer_has_pins(&db->buffer))
-        return -1;
-    if (database_sync(db))
         return -1;
     LSN commit;
     if (log_append(tx->log, LOG_COMMIT, 0, NULL, 0, &commit))
@@ -150,7 +148,7 @@ int transaction_rollback(Database *db)
     TransactionManager *tx = &db->transaction;
     if (tx->state != TX_ABORTING) {
         if ((tx->state != TX_ACTIVE && tx->state != TX_FAILED) ||
-            buffer_discard_all(&db->buffer))
+            buffer_discard_transaction(&db->buffer))
             return -1;
         tx->state = TX_ABORTING;
         fsm_destroy(&db->fsm);

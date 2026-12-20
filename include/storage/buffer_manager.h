@@ -12,6 +12,7 @@ typedef struct {
 } BufferFrame;
 typedef struct BufferManager {
     DiskManager *disk;
+    LogManager *log;
     TransactionManager *transaction;
     BufferFrame frames[BUFFER_FRAMES];
     uint64_t hits, misses;

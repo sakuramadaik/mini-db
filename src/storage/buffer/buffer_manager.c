@@ -8,8 +8,8 @@ static bool available(const BufferManager *b)
 
 static int write_back(BufferManager *b, BufferFrame *f)
 {
-    if (f->dirty && (!b->transaction || !f->page.h.page_lsn ||
-                     log_flush_until(b->transaction->log, f->page.h.page_lsn) ||
+    if (f->dirty && (!b->log || !f->page.h.page_lsn ||
+                     log_flush_until(b->log, f->page.h.page_lsn) ||
                      file_write_frame(b->disk, &f->page)))
         return -1;
     f->dirty = false;
@@ -64,12 +64,22 @@ bool buffer_has_pins(const BufferManager *b)
     return false;
 }
 
-int buffer_discard_all(BufferManager *b)
+int buffer_discard_transaction(BufferManager *b)
 {
     if (!b->transaction || b->transaction->state == TX_IDLE || buffer_has_pins(b))
         return -1;
-    for (size_t i = 0; i < BUFFER_FRAMES; i++)
-        b->frames[i] = (BufferFrame){0};
+    // A single writer assigns a fresh PageLSN on every successful edit.
+    // Older dirty frames may still be the only cached copy of committed data.
+    for (size_t i = 0; i < BUFFER_FRAMES; i++) {
+        PageHeader *h = &b->frames[i].page.h;
+        TransactionManager *tx = b->transaction;
+        bool discard = h->id >= tx->page_count || h->page_lsn > tx->begin_lsn;
+        // An edit can fail after UNDO registration but before REDO publication.
+        for (size_t j = 0; !discard && j < tx->count; j++)
+            discard = tx->undo[j].page.h.id == h->id;
+        if (discard)
+            b->frames[i] = (BufferFrame){0};
+    }
     return 0;
 }
 

@@ -37,6 +37,7 @@ Buffer Manager は DB ファイルのページをメモリに保持し、同じ�
 | メンバ | 意味 |
 | --- | --- |
 | `disk` | 物理入出力を依頼する Disk Manager へのポインタ |
+| `log` | IDLE 中も書き戻し時の WAL 同期に使う Log Manager への参照 |
 | `transaction` | [Transaction Manager](transaction_manager.md) への参照。フレームを更新する前に UNDO を登録する |
 | `frames` | `BufferFrame` の配列。現在は `BUFFER_FRAMES` = 16 |
 | `hits` | 要求したページがキャッシュにあった回数 |
@@ -117,7 +118,7 @@ buffer_store（コピーの保存） ─┐
 page_release（解放） ─────┘
 ```
 
-[内部 API](../../src/storage/buffer/buffer_update.h) は、読み取り中のページへの更新を拒否する。ROLLBACK 専用の `buffer_discard_all` は pin が残っていなければ Dirty ページも書き戻さずに破棄する。
+[内部 API](../../src/storage/buffer/buffer_update.h) は、読み取り中のページへの更新を拒否する。ROLLBACK 専用の `buffer_discard_transaction` は今回の追加ページ・変更ページ・UNDO 対象だけを破棄する。前の TX が確定した未反映の Dirty ページは保持する。
 
 `buffer_load` で得たコピーを編集しただけではキャッシュは変わらない。`buffer_store` が成功するとキャッシュが更新され、Dirty になる。
 

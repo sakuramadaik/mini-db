@@ -10,7 +10,7 @@
 2. テーブル作成・行更新を行う場合は `transaction_begin(&db)` を実行する。`database_create_table(&db, name, &schema, &table)` または `database_open_table(&db, name, &table)` でテーブルを取得する。
 3. [行操作](record.md)や全件走査を実行する。
 4. 更新を確定するときは `transaction_commit(&db)`、更新の失敗時は `transaction_rollback(&db)` を呼ぶ。`database_sync(&db)` は WAL を同期後、変更ページ、ファイルヘッダーの順に書き出し、OS に同期を要求する。
-5. `database_close(&db)` は通常は同期し、[トランザクション](transaction_manager.md) が残っていれば ROLLBACK する。COMMITTING で同期結果が不明な場合は取り消さずに閉じ、再オープンで判定する。取り消しに失敗した場合は再試行できるよう DB を開いたまま返す。
+5. `database_close(&db)` は未確定の [トランザクション](transaction_manager.md) を ROLLBACK した後に [Checkpoint](checkpoint_manager.md) を実行する。COMMITTING で同期結果が不明な場合は取り消さずに閉じ、再オープンで判定する。取り消しに失敗した場合は再試行できるよう DB を開いたまま返す。
 
 [Database](../../include/storage/database.h) はディスク、Log Manager、キャッシュ、FSM、トランザクション管理情報を所有する。内部に自分のメンバへのポインタがあるため、開いている間はコピー・移動しない。ROLLBACK 後は走査を最初からやり直し、取り消したテーブルのハンドルは破棄する。キャッシュは `db.buffer.disk` から `db.disk` を参照する。Disk Manager はキャッシュや FSM への参照を持たない。[ファイル形式は v2](file_format.md) のみ対応。
 

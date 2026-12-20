@@ -9,14 +9,14 @@ flowchart TD
     A[WAL の検証と Analysis] --> B[REDO でページと管理情報を復元]
     B --> C{未完了 TX があるか}
     C -->|はい| D[UNDO を再開し CLR と END を記録]
-    C -->|いいえ| E[DB 同期]
-    D --> F[実サイズを確認]
-    E --> F
+    C -->|いいえ| F[実サイズを確認]
+    D --> F
+    F --> G[Checkpoint]
 ```
 
 ## 1. Analysis
 
-[Log Manager](log_manager.md) が有効な末尾、最新の Checkpoint、TX 状態を特定する。Phase 6 では WAL 全体を先頭から走査する。BEGIN 時の管理情報と既存ページの UNDO を保持し、COMMIT で破棄する。CLR の参照先が最新の未処理 UNDO と一致し、復元内容も正しければ、その UNDO を除く。
+[Log Manager](log_manager.md) が有効な末尾、最新の Checkpoint、TX 状態を特定する。WAL 全体の検証時に最後の CHECKPOINT 直後と、その時点の最新管理情報の位置を控える。通常の復旧解析はこの基準点から開始する。BEGIN 時の管理情報と既存ページの UNDO を保持し、COMMIT で破棄する。CLR の参照先が最新の未処理 UNDO と一致し、復元内容も正しければ、その UNDO を除く。
 
 ## 2. REDO
 
@@ -33,4 +33,4 @@ flowchart TD
 - DB ヘッダーを信頼できない場合、必要な WAL がない場合、WAL で説明できない新しい PageLSN などがある場合は起動を拒否する。
 - CLR_META を伴わない旧形式の取消完了履歴は受け付けない。DB と WAL は対で保管する。
 - 全履歴を走査するため、起動時間は WAL の長さに依存する。主なメモリ使用量は最大ページ数と単一 TX の UNDO 件数に比例する。
-- 現在は FORCE を維持する。Checkpoint の実行と NO-FORCE への切り替えは Phase 7 で扱う。
+- [Checkpoint](checkpoint_manager.md) より前の破損ページを直すため、必要に応じて全履歴を再解析する。

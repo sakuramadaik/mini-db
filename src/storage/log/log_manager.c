@@ -128,6 +128,10 @@ int log_flush_until(LogManager *log, LSN target)
     if ((target > log->written_lsn && drain(log)) || sync_file(log->fd))
         return -1;
     log->durable_lsn = log->written_lsn;
+    if (log->pending_checkpoint && log->pending_checkpoint <= log->durable_lsn) {
+        log->history.checkpoint_lsn = log->pending_checkpoint;
+        log->pending_checkpoint = 0;
+    }
     return 0;
 }
 
@@ -164,6 +168,10 @@ int log_append(LogManager *log, LogType type, PageId page, const void *payload,
     put32(p + 40, crc32c(p + LOG_RECORD_HEADER_SIZE, size));
     put32(p + 44, crc32c(p, 44));
     log->used += length;
+    if (type == LOG_CHECKPOINT) {
+        log->pending_checkpoint = next.last_lsn;
+        next.checkpoint_lsn = log->history.checkpoint_lsn;
+    }
     log->history = next;
     *out = next.last_lsn;
     return 0;
@@ -220,8 +228,9 @@ int log_read(const LogManager *log, uint64_t offset, LogRecord *out)
 }
 
 static int scan(const LogManager *log, LogHistory *history, uint64_t *offset,
-                LogVisit visit, void *context)
+                LogVisit visit, void *context, LogManager *opening)
 {
+    uint64_t metadata = 0;
     *offset = LOG_HEADER_SIZE;
     *history = (LogHistory){0};
     for (;;) {
@@ -241,6 +250,14 @@ static int scan(const LogManager *log, LogHistory *history, uint64_t *offset,
             return visit ? -1 : INCOMPLETE_PAYLOAD;
         if (visit && (rc = visit(*offset, &r, context)))
             return rc;
+        if (opening) {
+            if (r.type == LOG_META_UPDATE || r.type == LOG_CLR_META)
+                metadata = *offset;
+            if (r.type == LOG_CHECKPOINT) {
+                opening->restart_offset = *offset + LOG_RECORD_HEADER_SIZE + r.size;
+                opening->restart_metadata = metadata;
+            }
+        }
         *history = next;
         *offset += LOG_RECORD_HEADER_SIZE + r.size;
     }
@@ -250,7 +267,7 @@ int log_scan(const LogManager *log, LogVisit visit, void *context)
 {
     LogHistory history;
     uint64_t offset;
-    return visit ? scan(log, &history, &offset, visit, context) : -1;
+    return visit ? scan(log, &history, &offset, visit, context, NULL) : -1;
 }
 
 static int start(LogManager *log, const char *path, const uint8_t *id, bool create)
@@ -289,7 +306,7 @@ static int start(LogManager *log, const char *path, const uint8_t *id, bool crea
             goto fail;
         tmp.write_offset = st.st_size;
         uint64_t end;
-        int rc = scan(&tmp, &tmp.history, &end, NULL, NULL);
+        int rc = scan(&tmp, &tmp.history, &end, NULL, NULL, &tmp);
         if (rc == INCOMPLETE_PAYLOAD) {
             if (ftruncate(fd, end))
                 goto fail;

@@ -56,6 +56,8 @@ static void check_steal(Database *db)
     assert(c.updates == 3 && db->transaction.count == 1 && db->transaction.undo[0].lsn == c.undo);
     assert(!transaction_commit(db));
     assert(db->log.durable_lsn == c.redo + 1);
+    assert(!disk_read_page(&db->disk, 1, &disk) && disk.h.page_lsn < c.redo);
+    assert(!database_sync(db));
     assert(!disk_read_page(&db->disk, 1, &disk) && disk.h.page_lsn == c.redo);
 }
 
@@ -74,7 +76,7 @@ static void check_failures(Database *db)
         assert(!buffer_load(&db->buffer, id, &p));
     assert(buffer_load(&db->buffer, BUFFER_FRAMES + 1, &p) == -1);
     assert(!disk_read_page(&db->disk, 1, &p) && !memcmp(&p, &before, sizeof p));
-    assert(transaction_commit(db) == -1 && db->transaction.state == TX_FAILED);
+    assert(database_sync(db) == -1 && db->transaction.state == TX_FAILED);
     db->log.fd = fd;
     assert(!transaction_rollback(db));
 
@@ -121,5 +123,5 @@ int main(void)
     assert(!database_close(&db));
     assert(!database_open(&db, "wal.db") && db.transaction.transaction_id == 2);
     check_failures(&db);
-    puts("[PASS] WAL before STEAL, FORCE, extension, failed sync and uncertain commit");
+    puts("[PASS] WAL before STEAL, NO-FORCE, extension, failed sync and uncertain commit");
 }

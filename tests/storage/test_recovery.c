@@ -124,7 +124,7 @@ int main(void)
     crash(UNDO_SYNC);
     crash(META_SYNC);
     LSN end = verify(pages);
-    assert(verify(pages) == end);
+    assert(verify(pages) == end + 2); // close and post-recovery checkpoints
     crash(INTERRUPT_ROLLBACK);
     verify(pages);
     assert(!rename("recover.db.wal", "missing.wal"));

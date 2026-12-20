@@ -1,5 +1,6 @@
 #include "storage/database_manager.h"
 #include "../disk/file_io.h"
+#include "storage/checkpoint_manager.h"
 #include "../recovery/recovery_manager.h"
 
 int database_open(Database *db, const char *path)
@@ -10,6 +11,7 @@ int database_open(Database *db, const char *path)
         return -1;
     int rc = (created ? log_create : log_open)(&db->log, path, db->disk.database_id);
     db->buffer.disk = &db->disk;
+    db->buffer.log = &db->log;
     db->buffer.transaction = &db->transaction;
     if (rc || (!created && recovery_run(db))) {
         if (!rc)
@@ -52,15 +54,16 @@ int database_close(Database *db)
     } else if (db->transaction.state != TX_IDLE) {
         if (transaction_rollback(db))
             return -1;
-    } else {
-        status = database_sync(db);
     }
+    if (!status)
+        status = checkpoint_execute(db);
     if (!status && log_close(&db->log))
         status = -1;
     if (db->log.buffer)
         log_abandon(&db->log);
     fsm_destroy(&db->fsm);
     db->buffer.disk = NULL;
+    db->buffer.log = NULL;
     db->buffer.transaction = NULL;
     return file_close_db(&db->disk) ? -1 : status;
 }

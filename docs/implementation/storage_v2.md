@@ -20,7 +20,7 @@
 | 4 | [UNDO・REDO の記録と WAL 制御](../../tests/storage/test_wal.c) | 完了 |
 | 5 | ROLLBACK と補償ログ（CLR） | 完了 |
 | 6 | [Recovery Manager](../storage/recovery_manager.md) | 完了 |
-| 7 | Checkpoint Manager と NO-FORCE | 未着手 |
+| 7 | [Checkpoint Manager と NO-FORCE](../storage/checkpoint_manager.md) | 完了 |
 | 8 | 障害試験と設計書整備 | 未着手 |
 
 各フェーズで既存テストを仕様に合わせて更新し、新しいテストを追加する。通常ビルド、全テスト、AddressSanitizer・UndefinedBehaviorSanitizer で検証する。関連文書も更新し、コミット・プッシュは依頼がある場合に行う。
@@ -126,10 +126,12 @@ Database Manager は物理オープン後に DB と WAL の対応を確認し、
 
 独立した `checkpoint_execute` を IDLE 時にのみ許可する。明示要求、正常終了、障害復旧完了時に実行する。正常終了時に未確定 TX があれば先に ROLLBACK する。
 
-- [ ] WAL 同期 → 全 Dirty ページと管理情報の書き戻し → DB の fsync → CHECKPOINT 追記・同期の順を守る。
-- [ ] 完了前に停止した場合は前回の有効な基準点から復旧する。履歴は破棄しない。初回 Checkpoint 前は WAL 先頭から復旧する。
-- [ ] BEGIN・COMMIT 時の全ページ同期を廃止する。COMMIT 記録までの WAL 同期に成功してから確定を返す。
-- [ ] 複数 TX が同じページを変更し、未反映の確定データがある状態で次の TX を取り消しても確定結果を失わない。
+- [x] WAL 同期 → 全 Dirty ページと管理情報の書き戻し → DB の fsync → CHECKPOINT 追記・同期の順を守る。
+- [x] 完了前に停止した場合は前回の有効な基準点から復旧する。履歴は破棄しない。初回 Checkpoint 前は WAL 先頭から復旧する。
+- [x] BEGIN・COMMIT 時の全ページ同期を廃止する。COMMIT 記録までの WAL 同期に成功してから確定を返す。
+- [x] 複数 TX が同じページを変更し、未反映の確定データがある状態で次の TX を取り消しても確定結果を失わない。
+
+[Checkpoint の停止・再起動テスト](../../tests/storage/test_checkpoint.c) で初回同期前の停止、DB 同期直後の停止、確定済み Dirty ページの保持を検証する。
 
 ## Phase 8　障害試験と設計書整備
 

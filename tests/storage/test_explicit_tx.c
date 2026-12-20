@@ -12,6 +12,9 @@ static const Schema schema = {
 
 static void check_idle(Database *db, Table t)
 {
+    bool dirty[BUFFER_FRAMES];
+    for (unsigned i = 0; i < BUFFER_FRAMES; i++)
+        dirty[i] = db->buffer.frames[i].dirty;
     Table other;
     RecordId rid;
     Tuple row;
@@ -39,7 +42,7 @@ static void check_idle(Database *db, Table t)
     assert(table_scan_next(&scan, &row, &rid) == SCAN_END);
     table_scan_end(&scan);
     for (unsigned i = 0; i < BUFFER_FRAMES; i++)
-        assert(!db->buffer.frames[i].dirty);
+        assert(db->buffer.frames[i].dirty == dirty[i]);
 }
 
 int main(void)

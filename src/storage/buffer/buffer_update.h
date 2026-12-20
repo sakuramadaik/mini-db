@@ -5,5 +5,5 @@
 typedef int (*PageEdit)(Page *page, const void *arg);
 int buffer_update(BufferManager *buffer, PageId id, PageEdit edit, const void *arg);
 
-// Rollback only. Discards dirty frames without writing them back.
-int buffer_discard_all(BufferManager *buffer);
+// Rollback only. Keep earlier committed dirty frames.
+int buffer_discard_transaction(BufferManager *buffer);

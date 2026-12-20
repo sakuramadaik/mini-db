@@ -33,6 +33,6 @@ CLR は UNDO の LSN 8 B と復元ページ、CLR_META は BEGIN の LSN 8 B と
 - BEGIN はページ数、カタログ先頭、空きリスト先頭、次のテーブル ID をこの順に各 4 B で記録する。META_UPDATE も同じ形式を使う。
 - 既存ページの初回更新時は UNDO を追記する。更新のたびに REDO の LSN を PageLSN に設定し、CRC32C を計算したページ全体を記録してからフレームに反映する。
 - 追い出しと一括 flush は共通の書き戻し処理で PageLSN までの同期を確認する。ファイル拡張では ALLOC_PAGE と META_UPDATE を同期してからサイズを変更する。
-- COMMIT は [Transaction Manager](transaction_manager.md) が FORCE 方式で処理する。ログの切り捨ては行わないため、更新回数に応じて WAL が増える。
+- COMMIT は [Transaction Manager](transaction_manager.md) が NO-FORCE 方式で処理する。[Checkpoint](checkpoint_manager.md) 完了時に復旧の基準点を更新する。ログの切り捨ては行わないため、更新回数に応じて WAL が増える。
 
 [WAL 結合テスト](../../tests/storage/test_wal.c)

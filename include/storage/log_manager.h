@@ -31,7 +31,9 @@ typedef struct {
 typedef struct {
     int fd;
     LogHistory history;
-    LSN written_lsn, durable_lsn;
+    // Byte offsets reconstructed by the validated open-time scan.
+    uint64_t restart_offset, restart_metadata;
+    LSN written_lsn, durable_lsn, pending_checkpoint;
     uint64_t write_offset;
     size_t used;
     uint8_t *buffer;

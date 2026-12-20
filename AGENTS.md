@@ -38,6 +38,7 @@ C11 で実装する学習用 DBMS。全体像は [アーキテクチャ](docs/ar
 | --- | --- |
 | BEGIN・COMMIT・ROLLBACK | [transaction_manager.c](src/storage/transaction/transaction_manager.c) · [テスト](tests/storage/test_transaction.c) · [補償ログと再試行](tests/storage/test_clr.c) |
 | WAL・書き戻し制御 | [log_manager.c](src/storage/log/log_manager.c) · [テスト](tests/storage/test_log_manager.c) · [結合テスト](tests/storage/test_wal.c) |
+| Checkpoint・NO-FORCE | [checkpoint_manager.c](src/storage/checkpoint/checkpoint_manager.c) · [停止・再起動テスト](tests/storage/test_checkpoint.c) |
 | 起動時の復旧 | [recovery_manager.c](src/storage/recovery/recovery_manager.c) · [異常終了テスト](tests/storage/test_recovery.c) |
 | DB の開閉・同期 | [database_manager.c](src/storage/database/database_manager.c) |
 | 空きページの再利用 | [page_allocator.c](src/storage/allocator/page_allocator.c) |
