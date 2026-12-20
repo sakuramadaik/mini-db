@@ -8,7 +8,7 @@
 
 | 設計書 | 作成時の状態 | 自分の記入 | レビュー |
 | --- | --- | --- | --- |
-| [Database Manager](storage/database_manager.md) | 雛形 |  |  |
+| [Database Manager](storage/database_manager.md) | 雛形 | ✓ | ✓ |
 | [Page Allocator](storage/page_allocator.md) | 雛形 |  |  |
 | [Free Space Manager](storage/free_space_manager.md) | 雛形 |  |  |
 | [Table Scan](storage/table_scan.md) | 雛形 |  |  |
