@@ -48,7 +48,7 @@ static int generate_id(uint8_t *id)
  * データファイルを開く。
  * 存在しない場合は新規作成する。
  */
-int file_open_db(DiskManager *dm, const char *path)
+int file_open_db(DiskManager *dm, const char *path, bool *created)
 {
     int saved_errno;
     dm->fd = open(path, O_RDWR | O_CREAT, 0644);
@@ -59,7 +59,8 @@ int file_open_db(DiskManager *dm, const char *path)
 
     if (disk_get_page_count(dm, &dm->page_count))
         goto fail;
-    if (!dm->page_count) {
+    *created = !dm->page_count;
+    if (*created) {
         dm->catalog = dm->free_head = 0;
         dm->next_table = 1;
         dm->metadata_lsn = 0;
@@ -245,7 +246,7 @@ int file_write_frame(DiskManager *dm, Page *page)
 /*
  * ファイル末尾に新規ページを追加する。
  */
-int disk_allocate_page(DiskManager *dm, PageId *page_id)
+int disk_allocate_page(DiskManager *dm, const Page *page)
 {
     uint32_t page_count;
 
@@ -253,7 +254,7 @@ int disk_allocate_page(DiskManager *dm, PageId *page_id)
         return -1;
     }
 
-    if (page_count == UINT32_MAX) {
+    if (page_count != page->h.id || page_count == UINT32_MAX) {
         errno = EOVERFLOW;
         return -1;
     }
@@ -264,14 +265,12 @@ int disk_allocate_page(DiskManager *dm, PageId *page_id)
         return -1;
     }
 
-    Page page;
-    page_init(&page, page_count);
-    if (disk_write_page(dm, page_count, &page)) {
+    if (disk_write_page(dm, page_count, page)) {
         ftruncate(dm->fd, new_size - PAGE_SIZE);
         return -1;
     }
     dm->page_count = page_count + 1;
-    *page_id = page_count;
+
 
     return 0;
 }

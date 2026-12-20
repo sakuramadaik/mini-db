@@ -39,14 +39,15 @@ static void check_images(void)
     assert(memcmp(id, (uint8_t[16]){0}, sizeof id));
     assert(!db.disk.metadata_lsn);
     assert(!transaction_begin(&db));
-    db.disk.metadata_lsn = UINT64_C(0x1020304050607080);
     Page p;
     assert(!page_allocate(&db, HEAP_PAGE, 1, &p));
     PageId pid = p.h.id;
     assert(pid == 1);
-    assert(!buffer_load(&db.buffer, pid, &p) && !p.h.page_lsn);
+    assert(!buffer_load(&db.buffer, pid, &p) && p.h.page_lsn);
     p.h.page_lsn = UINT64_C(0x1122334455667788);
     assert(!buffer_store(&db.buffer, &p) && !transaction_commit(&db));
+    LSN meta = db.disk.metadata_lsn, redo = db.log.history.last_lsn - 1;
+    assert(meta && redo > meta);
     assert(!database_close(&db));
 
     FILE *f = fopen("v2.db", "rb");
@@ -54,10 +55,10 @@ static void check_images(void)
         uint8_t bytes[4096];
         assert(f && fread(bytes, 1, sizeof bytes, f) == sizeof bytes);
         if (!i) {
-            assert(bytes[4] == 2 && bytes[40] == 0x80 && bytes[47] == 0x10);
+            assert(bytes[4] == 2 && !memcmp(bytes + 40, &meta, sizeof meta));
             assert(!memcmp(bytes + 48, id, sizeof id));
         } else {
-            assert(bytes[0] == 1 && bytes[24] == 0x88 && bytes[31] == 0x11);
+            assert(bytes[0] == 1 && !memcmp(bytes + 24, &redo, sizeof redo));
         }
         uint32_t stored;
         memcpy(&stored, bytes + 32, 4);
@@ -67,8 +68,8 @@ static void check_images(void)
     assert(fgetc(f) == EOF && !fclose(f));
     assert(!database_open(&db, "v2.db"));
     assert(!memcmp(id, db.disk.database_id, sizeof id));
-    assert(db.disk.metadata_lsn == UINT64_C(0x1020304050607080));
-    assert(!buffer_load(&db.buffer, pid, &p) && p.h.page_lsn == UINT64_C(0x1122334455667788));
+    assert(db.disk.metadata_lsn == meta);
+    assert(!buffer_load(&db.buffer, pid, &p) && p.h.page_lsn == redo);
     assert(!database_close(&db));
 
     flip_byte(8191);

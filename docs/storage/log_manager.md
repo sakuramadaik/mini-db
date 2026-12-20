@@ -1,7 +1,7 @@
 # Log Manager
 
 [Phase 3](../implementation/storage_v2.md) では単一 TX の履歴を `<DBパス>.wal` に保存する。
-DB 更新からのログ生成と、ページ書き戻し前の同期は Phase 4 で接続する。
+Phase 4 から DB を開く際に WAL も開く。既存 DB に対応する WAL がない場合や、未完了の TX が残っている場合は起動を拒否する。
 
 ## 処理の流れ
 
@@ -27,3 +27,12 @@ BEGIN と META_UPDATE は管理情報 16 B、UNDO・REDO・ALLOC_PAGE はペー�
 CLR と CLR_META は対応する LSN 8 B とページまたは管理情報を持つ。その他はヘッダーのみ。
 
 [公開 API](../../include/storage/log_manager.h) · [検証例](../../tests/storage/test_log_manager.c)
+
+## DB 更新との連携
+
+- BEGIN はページ数、カタログ先頭、空きリスト先頭、次のテーブル ID をこの順に各 4 B で記録する。META_UPDATE も同じ形式を使う。
+- 既存ページの初回更新時は UNDO を追記する。更新のたびに REDO の LSN を PageLSN に設定し、CRC32C を計算したページ全体を記録してからフレームに反映する。
+- 追い出しと一括 flush は共通の書き戻し処理で PageLSN までの同期を確認する。ファイル拡張では ALLOC_PAGE と META_UPDATE を同期してからサイズを変更する。
+- COMMIT は [Transaction Manager](transaction_manager.md) が FORCE 方式で処理する。ログの切り捨ては行わないため、更新回数に応じて WAL が増える。
+
+[WAL 結合テスト](../../tests/storage/test_wal.c)

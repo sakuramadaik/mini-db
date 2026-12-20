@@ -82,6 +82,8 @@ static int create_table(Database *d, const char *name, const Schema *s, Table *t
         return -1;
     d->disk.catalog = p.h.id;
     d->disk.next_table++;
+    if (transaction_log_metadata(d, d->disk.page_count))
+        return RECORD_ERROR;
     *t = (Table){d, p.h.id};
     return 0;
 }

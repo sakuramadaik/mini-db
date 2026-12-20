@@ -17,7 +17,7 @@
 | 1 | [DB ファイル形式 v2](../storage/file_format.md) | 完了 |
 | 2 | [明示的トランザクション](../storage/transaction_manager.md) | 完了 |
 | 3 | [Log Manager](../storage/log_manager.md) | 完了 |
-| 4 | UNDO・REDO の記録と WAL 制御 | 未着手 |
+| 4 | [UNDO・REDO の記録と WAL 制御](../../tests/storage/test_wal.c) | 完了 |
 | 5 | ROLLBACK と補償ログ（CLR） | 未着手 |
 | 6 | Recovery Manager | 未着手 |
 | 7 | Checkpoint Manager と NO-FORCE | 未着手 |
@@ -93,10 +93,10 @@ Transaction Manager に TX ID を追加する。Buffer Manager のコピー更�
 
 BEGIN 時に管理情報を記録する。Buffer Manager は初回の変更前と各変更後にログを登録し、Transaction Manager は UNDO の LSN を保持する。REDO の LSN を更新後のページに設定する。ログ登録に失敗した変更は書き戻さない。
 
-- [ ] 同一ページの 3 回更新で UNDO が 1 件、REDO が 3 件になる。追い出し・再取得後も UNDO は重複しない。
-- [ ] 追い出しと一括 flush の両方で、必要な LSN まで WAL を同期してからデータを書く。同期失敗時は書き戻しを中止する。
-- [ ] ファイル拡張、管理情報更新、解放・再利用も対象にする。物理サイズ変更の前に復旧用ログを永続化する。
-- [ ] 暫定 FORCE では更新ログ同期 → DB 同期 → COMMIT 記録の同期の順で確定する。COMMITTING 中に永続化結果が不明になったら通常操作を停止し、再オープンで判定する。
+- [x] 同一ページの 3 回更新で UNDO が 1 件、REDO が 3 件になる。追い出し・再取得後も UNDO は重複しない。
+- [x] 追い出しと一括 flush の両方で、必要な LSN まで WAL を同期してからデータを書く。同期失敗時は書き戻しを中止する。
+- [x] ファイル拡張、管理情報更新、解放・再利用も対象にする。物理サイズ変更の前に復旧用ログを永続化する。
+- [x] 暫定 FORCE では更新ログ同期 → DB 同期 → COMMIT 記録の同期の順で確定する。COMMITTING 中に永続化結果が不明になったら通常操作を停止し、再オープンで判定する。
 
 ## Phase 5　ROLLBACK と補償ログ（CLR）
 

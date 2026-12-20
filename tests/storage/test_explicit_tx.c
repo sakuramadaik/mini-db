@@ -67,7 +67,7 @@ int main(void)
     buffer_unpin(&db.buffer, held);
     assert(!buffer_load(&db.buffer, id, &original));
     assert(!page_release(&db, id) && db.transaction.count == 1);
-    assert(!memcmp(&original, db.transaction.undo, sizeof original));
+    assert(!memcmp(&original, &db.transaction.undo[0].page, sizeof original));
     assert(!page_allocate(&db, LEAF_PAGE, 2, &page) && page.h.id == id);
     assert(db.transaction.count == 1);
     assert(!transaction_rollback(&db));

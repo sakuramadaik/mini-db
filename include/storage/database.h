@@ -5,6 +5,7 @@
 // Open databases own their runtime state. Do not copy a live handle.
 typedef struct Database {
     DiskManager disk;
+    LogManager log;
     BufferManager buffer;
     FreeSpaceManager fsm;
     TransactionManager transaction;

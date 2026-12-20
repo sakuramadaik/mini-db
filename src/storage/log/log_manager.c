@@ -319,6 +319,26 @@ int log_open(LogManager *log, const char *path, const uint8_t *id)
     return start(log, path, id, false);
 }
 
+// A failed COMMIT sync must not be retried implicitly by close.
+void log_abandon(LogManager *log)
+{
+    close(log->fd);
+    free(log->buffer);
+    *log = (LogManager){.fd = -1};
+}
+
+int log_append_page(LogManager *log, LogType type, Page *page)
+{
+    if (type != LOG_REDO && type != LOG_ALLOC_PAGE)
+        return -1;
+    // Single writer: the page image must carry its own record's LSN.
+    page->h.page_lsn = log->history.last_lsn + 1;
+    page->h.checksum = 0;
+    page->h.checksum = crc32c(page, sizeof *page);
+    LSN lsn;
+    return log_append(log, type, page->h.id, page, sizeof *page, &lsn);
+}
+
 int log_close(LogManager *log)
 {
     if (log_flush(log))

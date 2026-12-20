@@ -3,12 +3,14 @@
 
 static bool available(const BufferManager *b)
 {
-    return b->disk && (!b->transaction || b->transaction->state != TX_FAILED);
+    return b->disk && (!b->transaction || transaction_readable(b->transaction));
 }
 
 static int write_back(BufferManager *b, BufferFrame *f)
 {
-    if (f->dirty && file_write_frame(b->disk, &f->page))
+    if (f->dirty && (!b->transaction || !f->page.h.page_lsn ||
+                     log_flush_until(b->transaction->log, f->page.h.page_lsn) ||
+                     file_write_frame(b->disk, &f->page)))
         return -1;
     f->dirty = false;
     return 0;
@@ -103,9 +105,13 @@ int buffer_update(BufferManager *b, PageId id, PageEdit edit, const void *arg)
     // A reader must never observe a partial edit. Keep the frame pinned until done.
     int rc = -1;
     if (f->pins == 1 && !transaction_record_undo(tx, &f->page)) {
-        rc = edit(&f->page, arg);
-        if (!rc)
+        Page candidate = f->page;
+        if (!edit(&candidate, arg) && candidate.h.id == id &&
+            !log_append_page(tx->log, LOG_REDO, &candidate)) {
+            f->page = candidate;
             f->dirty = true;
+            rc = 0;
+        }
     }
     f->pins--;
     return transaction_write_result(tx, rc);

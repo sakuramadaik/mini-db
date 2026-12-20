@@ -9,6 +9,21 @@ static void finish(TransactionManager *tx)
     *tx = (TransactionManager){.transaction_id = tx->transaction_id};
 }
 
+static int append_metadata(Database *db, LogType type, PageId count, LSN *lsn)
+{
+    DiskManager *d = &db->disk;
+    uint32_t image[] = {count, d->catalog, d->free_head, d->next_table};
+    return log_append(&db->log, type, 0, image, sizeof image, lsn);
+}
+
+int transaction_log_metadata(Database *db, PageId count)
+{
+    if (db->transaction.state != TX_ACTIVE)
+        return -1;
+    int rc = append_metadata(db, LOG_META_UPDATE, count, &db->disk.metadata_lsn);
+    return transaction_write_result(&db->transaction, rc);
+}
+
 int transaction_begin(Database *db)
 {
     if (db->transaction.transaction_id == UINT64_MAX)
@@ -16,8 +31,12 @@ int transaction_begin(Database *db)
     if (db->transaction.state != TX_IDLE || buffer_has_pins(&db->buffer) || database_sync(db))
         return -1;
     const DiskManager *d = &db->disk;
+    LSN begin;
+    if (append_metadata(db, LOG_BEGIN, d->page_count, &begin))
+        return -1;
     db->transaction = (TransactionManager){
-        .state = TX_ACTIVE, .transaction_id = db->transaction.transaction_id + 1,
+        .state = TX_ACTIVE, .transaction_id = db->log.history.last_tx_id,
+        .log = &db->log, .begin_lsn = begin, .metadata_lsn = d->metadata_lsn,
         .catalog = d->catalog, .free_head = d->free_head,
         .page_count = d->page_count, .next_table = d->next_table
     };
@@ -39,20 +58,24 @@ int transaction_record_undo(TransactionManager *tx, const Page *before)
     if (before->h.id >= tx->page_count)
         return 0;
     for (size_t i = 0; i < tx->count; i++)
-        if (tx->undo[i].h.id == before->h.id)
+        if (tx->undo[i].page.h.id == before->h.id)
             return 0;
 
     if (tx->count == tx->capacity) {
-        if (tx->capacity > SIZE_MAX / sizeof(Page) / 2)
+        if (tx->capacity > SIZE_MAX / sizeof(UndoEntry) / 2)
             return transaction_write_result(tx, -1);
         size_t capacity = tx->capacity ? tx->capacity * 2 : 4;
-        Page *pages = realloc(tx->undo, capacity * sizeof(Page));
+        UndoEntry *pages = realloc(tx->undo, capacity * sizeof(UndoEntry));
         if (!pages)
             return transaction_write_result(tx, -1);
         tx->undo = pages;
         tx->capacity = capacity;
     }
-    tx->undo[tx->count++] = *before;
+    UndoEntry *entry = &tx->undo[tx->count];
+    if (log_append(tx->log, LOG_UNDO, before->h.id, before, sizeof *before, &entry->lsn))
+        return transaction_write_result(tx, -1);
+    entry->page = *before;
+    tx->count++;
     return 0;
 }
 
@@ -63,6 +86,16 @@ int transaction_commit(Database *db)
         return -1;
     if (database_sync(db))
         return -1;
+    LSN commit;
+    if (log_append(tx->log, LOG_COMMIT, 0, NULL, 0, &commit))
+        return transaction_write_result(tx, -1);
+    tx->state = TX_COMMITTING;
+    if (log_flush_until(tx->log, commit)) {
+        free(tx->undo);
+        tx->undo = NULL;
+        tx->count = tx->capacity = 0;
+        return -1;
+    }
     finish(tx);
     return 0;
 }
@@ -70,15 +103,27 @@ int transaction_commit(Database *db)
 int transaction_rollback(Database *db)
 {
     TransactionManager *tx = &db->transaction;
-    if (tx->state == TX_IDLE || buffer_discard_all(&db->buffer))
+    if (tx->state == TX_IDLE || tx->state == TX_COMMITTING || buffer_discard_all(&db->buffer))
         return -1;
 
     // Retain all images on I/O failure so the caller can retry rollback.
     tx->state = TX_FAILED;
+    LSN lsn;
+    // END may already have been appended by a previous failed sync.
+    if (!tx->log->history.active) {
+        if (log_flush(tx->log))
+            return -1;
+        db->rollback_generation++;
+        finish(tx);
+        return 0;
+    }
+    if ((!tx->log->history.aborting && log_append(tx->log, LOG_ABORT, 0, NULL, 0, &lsn)) ||
+        log_flush(tx->log))
+        return -1;
     fsm_destroy(&db->fsm);
     DiskManager *d = &db->disk;
     for (size_t i = 0; i < tx->count; i++) {
-        const Page *page = &tx->undo[i];
+        const Page *page = &tx->undo[i].page;
         if (disk_write_page(d, page->h.id, page))
             return -1;
     }
@@ -87,7 +132,9 @@ int transaction_rollback(Database *db)
     d->catalog = tx->catalog;
     d->free_head = tx->free_head;
     d->next_table = tx->next_table;
-    if (file_sync_db(d))
+    d->metadata_lsn = tx->metadata_lsn;
+    if (file_sync_db(d) || log_append(tx->log, LOG_END, 0, NULL, 0, &lsn) ||
+        log_flush(tx->log))
         return -1;
     db->rollback_generation++;
     finish(tx);

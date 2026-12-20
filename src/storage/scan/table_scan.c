@@ -19,7 +19,7 @@ int table_scan_next(TableScan *scan, Tuple *row, RecordId *rid)
         return SCAN_ERROR;
     // A scan may still hold a local copy of a rolled-back page.
     Database *db = scan->cursor.db;
-    if (db->transaction.state == TX_FAILED || scan->rollback_generation != db->rollback_generation)
+    if (!transaction_readable(&db->transaction) || scan->rollback_generation != db->rollback_generation)
         return SCAN_ERROR;
     for (;;) {
         if (!scan->loaded) {

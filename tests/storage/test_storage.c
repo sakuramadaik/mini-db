@@ -76,6 +76,9 @@ int main(void)
 
     assert(!transaction_commit(&db));
     assert(database_close(&db) == 0);
+    char wal[sizeof path + 4];
+    snprintf(wal, sizeof wal, "%s.wal", path);
+    assert(!remove(wal));
     assert(remove(path) == 0);
     return 0;
 }

@@ -113,13 +113,15 @@ buffer_store  フレーム内の Page ◀──コピー── 呼び出し元�
 
 ```text
 buffer_store（コピーの保存） ─┐
-                             ├→ buffer_update → UNDO 登録 → 編集 → Dirty 設定
-page_release（直接編集） ─────┘
+                             ├→ buffer_update → 初回 UNDO → コピーを編集 → REDO → Dirty 設定
+page_release（解放） ─────┘
 ```
 
 [内部 API](../../src/storage/buffer/buffer_update.h) は、読み取り中のページへの更新を拒否する。ROLLBACK 専用の `buffer_discard_all` は pin が残っていなければ Dirty ページも書き戻さずに破棄する。
 
 `buffer_load` で得たコピーを編集しただけではキャッシュは変わらない。`buffer_store` が成功するとキャッシュが更新され、Dirty になる。
+
+追い出しと一括 flush は、PageLSN までの [WAL](log_manager.md) 同期に成功してからページを書き戻す。同期失敗時は Dirty のまま保持する。
 
 ## 6. 制約・注意事項
 
