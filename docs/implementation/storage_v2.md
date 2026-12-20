@@ -18,7 +18,7 @@
 | 2 | [明示的トランザクション](../storage/transaction_manager.md) | 完了 |
 | 3 | [Log Manager](../storage/log_manager.md) | 完了 |
 | 4 | [UNDO・REDO の記録と WAL 制御](../../tests/storage/test_wal.c) | 完了 |
-| 5 | ROLLBACK と補償ログ（CLR） | 未着手 |
+| 5 | ROLLBACK と補償ログ（CLR） | 完了 |
 | 6 | Recovery Manager | 未着手 |
 | 7 | Checkpoint Manager と NO-FORCE | 未着手 |
 | 8 | 障害試験と設計書整備 | 未着手 |
@@ -102,10 +102,12 @@ BEGIN 時に管理情報を記録する。Buffer Manager は初回の変更前�
 
 ABORTING に遷移して ABORT を記録し、UNDO 配列を逆順に処理する。復元専用経路で通常の UNDO・REDO の再生成を防ぐ。
 
-- [ ] 復元前に CLR を記録し、復元ページの PageLSN を CLR の LSN に設定する。書き戻し前に CLR を永続化する。
-- [ ] CLR_META を永続化してからファイルサイズと管理情報を戻す。不要なキャッシュを破棄し、FSM を無効化する。
-- [ ] 取消完了時に END まで永続化する。途中失敗時は再試行でき、同じ変更を二重に取り消さない。
-- [ ] 行、索引、カタログ、空きリストを開始時点と比較する。PageLSN と CRC32C は新しい値の妥当性を検証する。
+- [x] 復元前に CLR を記録し、復元ページの PageLSN を CLR の LSN に設定する。書き戻し前に CLR を永続化する。
+- [x] CLR_META を永続化してからファイルサイズと管理情報を戻す。不要なキャッシュを破棄し、FSM を無効化する。
+- [x] 取消完了時に END まで永続化する。途中失敗時は再試行でき、同じ変更を二重に取り消さない。
+- [x] 行、索引、カタログ、空きリストを開始時点と比較する。PageLSN と CRC32C は新しい値の妥当性を検証する。
+
+[補償ログと再試行の検証](../../tests/storage/test_clr.c) · [開始時点との比較](../../tests/storage/test_transaction.c)
 
 ## Phase 6　Recovery Manager
 

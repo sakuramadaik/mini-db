@@ -71,7 +71,11 @@ int main(void)
     assert(!page_allocate(&db, LEAF_PAGE, 2, &page) && page.h.id == id);
     assert(db.transaction.count == 1);
     assert(!transaction_rollback(&db));
-    assert(!buffer_load(&db.buffer, id, &page) && !memcmp(&page, &original, sizeof page));
+    assert(!buffer_load(&db.buffer, id, &page));
+    assert(page.h.page_lsn > original.h.page_lsn);
+    original.h.page_lsn = page.h.page_lsn;
+    original.h.checksum = page.h.checksum;
+    assert(!memcmp(&page, &original, sizeof page));
 
     assert(!transaction_begin(&db) && db.transaction.transaction_id == 3);
     assert(!table_delete(t, 1));

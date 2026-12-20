@@ -7,14 +7,17 @@ typedef struct {
     Page page;
     LSN lsn;
 } UndoEntry;
-typedef enum { TX_IDLE, TX_ACTIVE, TX_FAILED, TX_COMMITTING } TransactionState;
+typedef enum { TX_IDLE, TX_ACTIVE, TX_FAILED, TX_COMMITTING, TX_ABORTING } TransactionState;
 
 typedef struct {
     TransactionState state;
     TransactionId transaction_id; // Last issued ID, zero before the first BEGIN.
     PageId catalog, free_head, page_count, next_table;
     LogManager *log;
-    LSN begin_lsn, metadata_lsn;
+    LSN begin_lsn;
+    // Successful appends survive failed flushes and data writes.
+    LSN abort_lsn, pending_clr, clr_meta, end_lsn;
+    bool metadata_restored;
     UndoEntry *undo;
     size_t count, capacity;
 } TransactionManager;

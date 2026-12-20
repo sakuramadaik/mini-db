@@ -2,6 +2,7 @@
 #include "../disk/file_io.h"
 #include "../buffer/buffer_update.h"
 #include <stdlib.h>
+#include <string.h>
 
 static void finish(TransactionManager *tx)
 {
@@ -36,7 +37,7 @@ int transaction_begin(Database *db)
         return -1;
     db->transaction = (TransactionManager){
         .state = TX_ACTIVE, .transaction_id = db->log.history.last_tx_id,
-        .log = &db->log, .begin_lsn = begin, .metadata_lsn = d->metadata_lsn,
+        .log = &db->log, .begin_lsn = begin,
         .catalog = d->catalog, .free_head = d->free_head,
         .page_count = d->page_count, .next_table = d->next_table
     };
@@ -100,41 +101,68 @@ int transaction_commit(Database *db)
     return 0;
 }
 
+static int restore_pages(Database *db)
+{
+    TransactionManager *tx = &db->transaction;
+    // Pop only after a successful write. A retry reuses the same durable CLR.
+    while (tx->count) {
+        const UndoEntry *entry = &tx->undo[tx->count - 1];
+        Page restored = entry->page;
+        if (!tx->pending_clr &&
+            log_append_clr(tx->log, entry->lsn, &restored, &tx->pending_clr))
+            return -1;
+        restored.h.page_lsn = tx->pending_clr;
+        if (log_flush_until(tx->log, tx->pending_clr) ||
+            file_write_frame(&db->disk, &restored))
+            return -1;
+        tx->pending_clr = 0;
+        tx->count--;
+    }
+    return 0;
+}
+
+static int restore_metadata(Database *db)
+{
+    TransactionManager *tx = &db->transaction;
+    DiskManager *d = &db->disk;
+    if (!tx->clr_meta) {
+        uint32_t image[] = {tx->page_count, tx->catalog, tx->free_head, tx->next_table};
+        uint8_t payload[sizeof tx->begin_lsn + sizeof image];
+        memcpy(payload, &tx->begin_lsn, sizeof tx->begin_lsn);
+        memcpy(payload + sizeof tx->begin_lsn, image, sizeof image);
+        if (log_append(tx->log, LOG_CLR_META, 0, payload, sizeof payload, &tx->clr_meta))
+            return -1;
+    }
+    if (!tx->metadata_restored) {
+        if (log_flush_until(tx->log, tx->clr_meta) || file_truncate_pages(d, tx->page_count))
+            return -1;
+        d->catalog = tx->catalog;
+        d->free_head = tx->free_head;
+        d->next_table = tx->next_table;
+        d->metadata_lsn = tx->clr_meta;
+        tx->metadata_restored = true;
+    }
+    return file_sync_db(d);
+}
+
 int transaction_rollback(Database *db)
 {
     TransactionManager *tx = &db->transaction;
-    if (tx->state == TX_IDLE || tx->state == TX_COMMITTING || buffer_discard_all(&db->buffer))
-        return -1;
-
-    // Retain all images on I/O failure so the caller can retry rollback.
-    tx->state = TX_FAILED;
-    LSN lsn;
-    // END may already have been appended by a previous failed sync.
-    if (!tx->log->history.active) {
-        if (log_flush(tx->log))
+    if (tx->state != TX_ABORTING) {
+        if ((tx->state != TX_ACTIVE && tx->state != TX_FAILED) ||
+            buffer_discard_all(&db->buffer))
             return -1;
-        db->rollback_generation++;
-        finish(tx);
-        return 0;
+        tx->state = TX_ABORTING;
+        fsm_destroy(&db->fsm);
     }
-    if ((!tx->log->history.aborting && log_append(tx->log, LOG_ABORT, 0, NULL, 0, &lsn)) ||
-        log_flush(tx->log))
+    if (!tx->abort_lsn && log_append(tx->log, LOG_ABORT, 0, NULL, 0, &tx->abort_lsn))
         return -1;
-    fsm_destroy(&db->fsm);
-    DiskManager *d = &db->disk;
-    for (size_t i = 0; i < tx->count; i++) {
-        const Page *page = &tx->undo[i].page;
-        if (disk_write_page(d, page->h.id, page))
+    if (!tx->end_lsn) {
+        if (restore_pages(db) || restore_metadata(db) ||
+            log_append(tx->log, LOG_END, 0, NULL, 0, &tx->end_lsn))
             return -1;
     }
-    if (file_truncate_pages(d, tx->page_count))
-        return -1;
-    d->catalog = tx->catalog;
-    d->free_head = tx->free_head;
-    d->next_table = tx->next_table;
-    d->metadata_lsn = tx->metadata_lsn;
-    if (file_sync_db(d) || log_append(tx->log, LOG_END, 0, NULL, 0, &lsn) ||
-        log_flush(tx->log))
+    if (log_flush_until(tx->log, tx->end_lsn))
         return -1;
     db->rollback_generation++;
     finish(tx);

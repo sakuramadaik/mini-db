@@ -24,7 +24,7 @@ Phase 4 から DB を開く際に WAL も開く。既存 DB に対応する WAL 
 | 各レコード先頭 48 B | 全長 (0)、種別 (4)、LSN (8)、TX ID (16)、PrevLSN (24)、ページ ID (32)、予約 0 (36)、データの CRC32C (40)、先頭 44 B の CRC32C (44) |
 
 BEGIN と META_UPDATE は管理情報 16 B、UNDO・REDO・ALLOC_PAGE はページ 4096 B を持つ。
-CLR と CLR_META は対応する LSN 8 B とページまたは管理情報を持つ。その他はヘッダーのみ。
+CLR は UNDO の LSN 8 B と復元ページ、CLR_META は BEGIN の LSN 8 B と復元する管理情報をこの順で持つ。その他はヘッダーのみ。
 
 [公開 API](../../include/storage/log_manager.h) · [検証例](../../tests/storage/test_log_manager.c)
 

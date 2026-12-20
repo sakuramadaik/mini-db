@@ -41,6 +41,7 @@ typedef struct {
 int log_create(LogManager *, const char *db_path, const uint8_t *database_id);
 int log_open(LogManager *, const char *db_path, const uint8_t *database_id);
 void log_abandon(LogManager *);
+int log_append_clr(LogManager *, LSN undo, Page *restored, LSN *out);
 int log_append_page(LogManager *, LogType, Page *);
 int log_close(LogManager *);
 // A successful BEGIN allocates the next TX ID in history.last_tx_id.

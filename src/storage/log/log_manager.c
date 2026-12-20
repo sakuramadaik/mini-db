@@ -327,14 +327,28 @@ void log_abandon(LogManager *log)
     *log = (LogManager){.fd = -1};
 }
 
-int log_append_page(LogManager *log, LogType type, Page *page)
+static void stamp_page(const LogManager *log, Page *page)
 {
-    if (type != LOG_REDO && type != LOG_ALLOC_PAGE)
-        return -1;
     // Single writer: the page image must carry its own record's LSN.
     page->h.page_lsn = log->history.last_lsn + 1;
     page->h.checksum = 0;
     page->h.checksum = crc32c(page, sizeof *page);
+}
+
+int log_append_clr(LogManager *log, LSN undo, Page *restored, LSN *out)
+{
+    uint8_t payload[sizeof undo + sizeof *restored];
+    stamp_page(log, restored);
+    memcpy(payload, &undo, sizeof undo);
+    memcpy(payload + sizeof undo, restored, sizeof *restored);
+    return log_append(log, LOG_CLR, restored->h.id, payload, sizeof payload, out);
+}
+
+int log_append_page(LogManager *log, LogType type, Page *page)
+{
+    if (type != LOG_REDO && type != LOG_ALLOC_PAGE)
+        return -1;
+    stamp_page(log, page);
     LSN lsn;
     return log_append(log, type, page->h.id, page, sizeof *page, &lsn);
 }

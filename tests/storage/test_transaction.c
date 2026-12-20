@@ -46,6 +46,9 @@ static void check_steal(Database *db, Table t)
     assert(db->transaction.count == 24);
     assert(!transaction_rollback(db));
     assert(!disk_read_page(&db->disk, r.page_id, &after));
+    assert(after.h.page_lsn > before.h.page_lsn);
+    before.h.page_lsn = after.h.page_lsn;
+    before.h.checksum = after.h.checksum;
     assert(!memcmp(&before, &after, sizeof before));
 }
 
@@ -77,6 +80,15 @@ static void check_structure(Database *db, Table t)
     for (PageId i = 0; i < count; i++) {
         Page page;
         assert(!disk_read_page(&db->disk, i, &page));
+        // disk_read_page has verified CRC32C. Compare all non-WAL bytes.
+        if (i) {
+            assert(page.h.page_lsn >= snapshot[i].h.page_lsn);
+            snapshot[i].h.page_lsn = page.h.page_lsn;
+        } else {
+            assert(db->disk.metadata_lsn > original.metadata_lsn);
+            memcpy((uint8_t *)&snapshot[i] + 40, &db->disk.metadata_lsn, sizeof(LSN));
+        }
+        snapshot[i].h.checksum = page.h.checksum;
         assert(!memcmp(&page, &snapshot[i], sizeof page));
     }
     free(snapshot);

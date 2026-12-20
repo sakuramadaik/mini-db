@@ -88,6 +88,7 @@ static void check_failures(Database *db)
 
     assert(!transaction_begin(db));
     assert(!buffer_load(&db->buffer, 1, &p));
+    before = p;
     p.data[0]++;
     assert(!buffer_store(&db->buffer, &p));
     // Force REDO registration to fail after the first successful edit.
