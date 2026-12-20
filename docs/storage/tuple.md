@@ -1,44 +1,42 @@
 # Tuple
 
-[全体構成](../architecture.md) · [公開ヘッダー](../../include/storage/tuple.h) · [実装](../../src/storage/record/tuple.c) · [Tuple の定義](../../include/storage/page_manager.h)
+[進捗表](../progress.md) · [公開 API](../../include/storage/tuple.h) · [Tuple](../../src/storage/record/tuple.c) · [テスト](../../tests/storage/test_format_v2.c) · [関連型](../../include/storage/page_manager.h)
 
 ## 1. 目的・責務
 
-<!-- このコンポーネントが担当すること、ほかに任せること -->
-
 ## 2. 関連コンポーネント
 
-| 相手 | 呼び出しの方向 | 受け渡す情報 |
-| --- | --- | --- |
-| | | |
+```mermaid
+flowchart TD
+    U["呼び出し元"] --> V["Tuple"]
+    R["Record"] --> V["Tuple"]
+    V["Tuple"] --> M["Schema"]
+```
 
 ## 3. データ構造
 
-| 型名 | 役割 | 注目するメンバ・値 |
-| --- | --- | --- |
-| `Value` | | |
-| `Tuple` | | |
-| `Schema` | | |
+| 構造体 | 型 | メンバ | 役割（自分） |
+| --- | --- | --- | --- |
+| `Value` | `ColumnType` | `type` |  |
+| `Value` | `bool` | `is_null` |  |
+| `Value` | `uint32_t` | `integer` |  |
+| `Value` | `int64_t` | `bigint` |  |
+| `Value` | `bool` | `boolean` |  |
+| `Value` | `const char *` | `text` |  |
+| `Tuple` | `uint16_t` | `size` |  |
+| `Tuple` | `uint8_t` | `bytes[PAYLOAD]` |  |
 
 ## 4. 公開 API
 
-| 関数名 | 目的・入出力 | 戻り値・失敗条件 |
-| --- | --- | --- |
-| `tuple_encode` | | |
-| `tuple_decode` | | |
+| 宣言 | 処理概要（自分） |
+| --- | --- |
+| `int tuple_encode(const Schema *schema, const Value *values, size_t count, Tuple *out)` |  |
+| `int tuple_decode(const Schema *schema, const Tuple *tuple, Value *out, size_t capacity)` |  |
 
-## 5. 処理フロー
+## 5. 設計上のポイント・疑問点
 
-> 整数と文字列を含む1行を選び、変換前後のバイト配置を図にするとどうなるか。
+### 復号した文字列を参照できる期間はいつまでか
 
-<!-- 処理の順序や操作前後の状態を記入 -->
+### 整数と文字列を含む1行を選び、変換前後のバイト配置を図にするとどうなるか。
 
-## 6. 制約・注意事項
-
-> NULL と空文字列は保存時と復号時にどう区別されるか。
-
-<!-- コードやテストで確認したことを記入 -->
-
-## 7. 今後の改善点
-
-<!-- 気づいた課題と改善案を記入 -->
+### NULL と空文字列は保存時と復号時にどう区別されるか。

@@ -1,48 +1,45 @@
-# B+ツリーインデックス
+# B+ ツリー
 
-[全体構成](../architecture.md) · [公開ヘッダー](../../include/storage/bptree.h) · [実装](../../src/storage/index/bptree.c)
+[進捗表](../progress.md) · [公開 API](../../include/storage/bptree.h) · [B+ツリー](../../src/storage/index/bptree.c) · [テスト](../../tests/test_engine.c) · [関連型](../../include/storage/page_manager.h)
 
 ## 1. 目的・責務
 
-<!-- このコンポーネントが担当すること、ほかに任せること -->
-
 ## 2. 関連コンポーネント
 
-| 相手 | 呼び出しの方向 | 受け渡す情報 |
-| --- | --- | --- |
-| | | |
+```mermaid
+flowchart TD
+    R["Record"] --> I["B+ツリー"]
+    I["B+ツリー"] --> B["Buffer"]
+    I["B+ツリー"] --> A["Allocator"]
+```
 
 ## 3. データ構造
 
-| 型名 | 役割 | 注目するメンバ・値 |
-| --- | --- | --- |
-| `Entry` | | |
-| `Node` | | |
-| `RecordId` | | |
-| `RangeVisit` | | |
+| 構造体 | 型 | メンバ | 役割（自分） |
+| --- | --- | --- | --- |
+| `Entry` | `uint32_t` | `key` |  |
+| `Entry` | `PageId` | `page` |  |
+| `Entry` | `SlotId` | `slot` |  |
+| `Entry` | `SlotId` | `reserved` |  |
+| `Node` | `PageHeader` | `h` |  |
+| `Node` | `Entry items[ORDER +` | `1]` |  |
+| `RecordId` | `PageId` | `page_id` |  |
+| `RecordId` | `SlotId` | `slot_id` |  |
 
 ## 4. 公開 API
 
-| 関数名 | 目的・入出力 | 戻り値・失敗条件 |
-| --- | --- | --- |
-| `index_find` | | |
-| `index_insert` | | |
-| `index_remove` | | |
-| `index_relocate` | | |
-| `index_range` | | |
+| 宣言 | 処理概要（自分） |
+| --- | --- |
+| `int index_find(Database *, const TableInfo *, uint32_t, RecordId *)` |  |
+| `int index_insert(Database *, TableInfo *, uint32_t, RecordId)` |  |
+| `int index_remove(Database *, TableInfo *, uint32_t)` |  |
+| `int index_relocate(Database *, TableInfo *, uint32_t, RecordId)` |  |
+| `int index_range(Database *, const TableInfo *, uint32_t, uint32_t, RangeVisit, void *)` |  |
 
-## 5. 処理フロー
+## 5. 設計上のポイント・疑問点
 
-> 葉が満杯のときにキーを追加すると、親やルートにどう影響するか。
+### 内部ノードと葉では Entry の意味がどう違うか
 
-<!-- 処理の順序や操作前後の状態を記入 -->
+### 葉が満杯のときにキーを追加すると、親やルートにどう影響するか。
 
-## 6. 制約・注意事項
-
-> 複数の葉にまたがる範囲検索は、どの位置から始まり、どの条件で止まるか。
-
-<!-- コードやテストで確認したことを記入 -->
-
-## 7. 今後の改善点
-
-<!-- 気づいた課題と改善案を記入 -->
+### 複数の葉にまたがる範囲検索は、どの位置から始まり、どの条件で止まるか。

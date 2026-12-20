@@ -1,46 +1,48 @@
 # Catalog Manager
 
-[全体構成](../architecture.md) · [公開ヘッダー](../../include/storage/catalog_manager.h) · [実装](../../src/storage/catalog/catalog_manager.c)
+[進捗表](../progress.md) · [公開 API](../../include/storage/catalog_manager.h) · [Catalog](../../src/storage/catalog/catalog_manager.c) · [テスト](../../tests/test_engine.c)
 
 ## 1. 目的・責務
 
-<!-- このコンポーネントが担当すること、ほかに任せること -->
-
 ## 2. 関連コンポーネント
 
-| 相手 | 呼び出しの方向 | 受け渡す情報 |
-| --- | --- | --- |
-| | | |
+```mermaid
+flowchart TD
+    D["Database"] --> C["Catalog"]
+    R["Record"] --> C["Catalog"]
+    S["Scan"] --> C["Catalog"]
+    C["Catalog"] --> A["Allocator"]
+    C["Catalog"] --> B["Buffer"]
+    C["Catalog"] --> M["Schema"]
+    C["Catalog"] --> T["Transaction"]
+```
 
 ## 3. データ構造
 
-| 型名 | 役割 | 注目するメンバ・値 |
-| --- | --- | --- |
-| `Table` | | |
-| `TableInfo` | | |
-| `Schema` | | |
+| 構造体 | 型 | メンバ | 役割（自分） |
+| --- | --- | --- | --- |
+| `Table` | `Database *` | `db` |  |
+| `Table` | `PageId` | `catalog_id` |  |
+| `TableInfo` | `uint32_t` | `id` |  |
+| `TableInfo` | `char` | `name[NAME_BYTES]` |  |
+| `TableInfo` | `Schema` | `schema` |  |
+| `TableInfo` | `PageId` | `first` |  |
+| `TableInfo` | `PageId` | `last` |  |
+| `TableInfo` | `PageId` | `root` |  |
 
 ## 4. 公開 API
 
-| 関数名 | 目的・入出力 | 戻り値・失敗条件 |
-| --- | --- | --- |
-| `catalog_create` | | |
-| `catalog_open` | | |
-| `catalog_info` | | |
-| `catalog_save` | | |
+| 宣言 | 処理概要（自分） |
+| --- | --- |
+| `int catalog_create(Database *db, const char *name, const Schema *schema, Table *out)` |  |
+| `int catalog_open(Database *db, const char *name, Table *out)` |  |
+| `int catalog_info(Table table, TableInfo *out)` |  |
+| `int catalog_save(Table table, const TableInfo *info)` |  |
 
-## 5. 処理フロー
+## 5. 設計上のポイント・疑問点
 
-> 2つのテーブルを順に作成した後、最初のテーブル名を指定するとどのページをたどるか。
+### Table と TableInfo の寿命はどう違うか
 
-<!-- 処理の順序や操作前後の状態を記入 -->
+### 2つのテーブルを順に作成した後、最初のテーブル名を指定するとどのページをたどるか。
 
-## 6. 制約・注意事項
-
-> 取得した TableInfo を変更した場合、再オープン後にも残すにはどの操作が必要か。
-
-<!-- コードやテストで確認したことを記入 -->
-
-## 7. 今後の改善点
-
-<!-- 気づいた課題と改善案を記入 -->
+### 取得した TableInfo を変更した場合、再オープン後にも残すにはどの操作が必要か。
