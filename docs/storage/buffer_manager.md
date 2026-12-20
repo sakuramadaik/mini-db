@@ -37,7 +37,7 @@ Buffer Manager は DB ファイルのページをメモリに保持し、同じ�
 | メンバ | 意味 |
 | --- | --- |
 | `disk` | 物理入出力を依頼する Disk Manager へのポインタ |
-| `transaction` | [Transaction Manager](transaction_manager.md) への参照。更新可能なフレームを渡す前に UNDO を登録する |
+| `transaction` | [Transaction Manager](transaction_manager.md) への参照。フレームを更新する前に UNDO を登録する |
 | `frames` | `BufferFrame` の配列。現在は `BUFFER_FRAMES` = 16 |
 | `hits` | 要求したページがキャッシュにあった回数 |
 | `misses` | 有効範囲内のページ ID を要求し、キャッシュになかった回数。候補不足や読み込み失敗も含む |
@@ -46,17 +46,16 @@ Buffer Manager は DB ファイルのページをメモリに保持し、同じ�
 
 ## 4. 公開 API
 
-`d` は開いている DB の `BufferManager *`、`f` は取得した `BufferFrame *` を表す。
+`d` は開いている DB の `BufferManager *`、`f` は取得した `const BufferFrame *` を表す。
 
 | 呼び出し例 | 動作 | 戻り値 |
 | --- | --- | --- |
 | `buffer_pin(d, id)` | ページを取得し、追い出しから保護する | 成功時はフレームへのポインタ、失敗時は `NULL` |
-| `buffer_unpin(f, dirty)` | 保護を 1 回分解除し、変更の有無を通知する | なし |
+| `buffer_unpin(d, f)` | 読み取り用の保護を 1 回分解除する | なし |
 | `buffer_flush(d)` | 変更済みページをまとめて書き戻す | 成功時 0、失敗時 -1 |
 | `buffer_load(d, id, &page)` | キャッシュから呼び出し元の `page` にコピーする | 同上 |
 | `buffer_store(d, &page)` | `page.h.id` に対応するフレームにコピーし、Dirty にする | 同上 |
 | `buffer_has_pins(d)` | トランザクション境界で pin が残っているか調べる | 真偽値 |
-| `buffer_discard_all(d)` | ROLLBACK 用。pin が残っていれば拒否する | 成功時 0、失敗時 -1 |
 | `buffer_can_replace(d)` | pin されていないフレームがあるか調べる | 真偽値 |
 
 ページの確保・解放は [Page Allocator](foundation.md) が担当する。
@@ -95,17 +94,7 @@ Buffer Manager は DB ファイルのページをメモリに保持し、同じ�
 
 ### 5.2 保護の解除（buffer_unpin）
 
-成功した pin 1 回につき unpin を 1 回行う。`pins` が 0 に戻ると追い出し候補になる。ページを変更した場合は `true` を渡す。
-
-```text
-操作                     pins   dirty
-同じページを 2 回 pin       2    false
-変更後に unpin(true)        1    true
-参照後に unpin(false)       0    true
-書き戻し成功                0    false
-```
-
-`f->dirty |= dirty` で変更を記録するため、後から `false` を渡しても以前の変更は書き戻し対象に残る。
+成功した pin 1 回につき同じ Buffer Manager で `buffer_unpin(d, f)` を 1 回行う。読み取りでは UNDO の追加や Dirty の変更は発生しない。`pins` が 0 に戻ると追い出しと更新が可能になる。
 
 ### 5.3 書き戻し（buffer_flush）
 
@@ -120,13 +109,23 @@ buffer_load   フレーム内の Page ──コピー──▶ 呼び出し元�
 buffer_store  フレーム内の Page ◀──コピー── 呼び出し元の Page
 ```
 
-どちらも内部で pin し、コピー後に unpin する。`buffer_load` で得たコピーを編集しただけではキャッシュは変わらない。`buffer_store` が成功するとキャッシュが更新され、Dirty になる。
+両方とも処理中は対象ページを pin する。更新は ACTIVE 中にのみ許可する。
+
+```text
+buffer_store（コピーの保存） ─┐
+                             ├→ buffer_update → UNDO 登録 → 編集 → Dirty 設定
+page_release（直接編集） ─────┘
+```
+
+[内部 API](../../src/storage/buffer/buffer_update.h) は、読み取り中のページへの更新を拒否する。ROLLBACK 専用の `buffer_discard_all` は pin が残っていなければ Dirty ページも書き戻さずに破棄する。
+
+`buffer_load` で得たコピーを編集しただけではキャッシュは変わらない。`buffer_store` が成功するとキャッシュが更新され、Dirty になる。
 
 ## 6. 制約・注意事項
 
 - **全フレームが使用中でもヒットは成功する。** ミスした場合は入れ替え先がないため、`buffer_pin` は待機せず `NULL` を返す。
 - unpin 後は取得したポインタを使い続けない。同じフレームに別のページが読み込まれる可能性がある。
-- pin が防ぐのは追い出し。`buffer_flush` は使用中でも Dirty なら書き戻す。pin に排他制御の機能はない。
+- pin 中は追い出しと同じページの編集を禁止する。`buffer_flush` は使用中でも Dirty なら書き戻す。pin に排他制御の機能はない。
 
 ## 7. 今後の改善点
 

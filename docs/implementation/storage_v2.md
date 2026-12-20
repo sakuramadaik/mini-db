@@ -15,7 +15,7 @@
 | 順序 | 対象 | 状態 |
 | --- | --- | --- |
 | 1 | [DB ファイル形式 v2](../storage/file_format.md) | 完了 |
-| 2 | 明示的トランザクション | 未着手 |
+| 2 | [明示的トランザクション](../storage/transaction_manager.md) | 完了 |
 | 3 | Log Manager | 未着手 |
 | 4 | UNDO・REDO の記録と WAL 制御 | 未着手 |
 | 5 | ROLLBACK と補償ログ（CLR） | 未着手 |
@@ -65,9 +65,11 @@ Disk Manager と Page Manager で保存形式を定義する。ページに Page
 
 Transaction Manager に TX ID を追加する。Buffer Manager のコピー更新と直接更新の両方で変更前後を取得できるようにする。初期化や復旧の内部操作と利用者の更新を区別する。
 
-- [ ] IDLE では参照のみ許可し、テーブル作成・INSERT・UPDATE・DELETE を変更前に拒否する。二重 BEGIN を拒否する。
-- [ ] ACTIVE 中の更新失敗は FAILED に遷移し、COMMIT を拒否する。ROLLBACK で元に戻る。
-- [ ] 既存テストを明示的 BEGIN に移行し、ページ解放・再利用を含む更新経路と読み取り経路を検証する。
+- [x] IDLE では参照のみ許可し、テーブル作成・INSERT・UPDATE・DELETE を変更前に拒否する。二重 BEGIN を拒否する。
+- [x] ACTIVE 中の更新失敗は FAILED に遷移し、COMMIT を拒否する。ROLLBACK で元に戻る。
+- [x] 既存テストを明示的 BEGIN に移行し、ページ解放・再利用を含む更新経路と読み取り経路を検証する。
+
+[Phase 2 の検証例](../../tests/storage/test_explicit_tx.c)。TX ID は現在のオープン期間内で連番。再起動時の復元は Phase 3 で行う。
 
 ## Phase 3　Log Manager
 

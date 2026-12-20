@@ -1,6 +1,7 @@
 #include "storage/crc32c.h"
 #include "storage/database_manager.h"
 #include "storage/record_manager.h"
+#include "storage/page_allocator.h"
 #include <assert.h>
 #include <errno.h>
 #include <stdio.h>
@@ -37,13 +38,16 @@ static void check_images(void)
     memcpy(id, db.disk.database_id, sizeof id);
     assert(memcmp(id, (uint8_t[16]){0}, sizeof id));
     assert(!db.disk.metadata_lsn);
+    assert(!transaction_begin(&db));
     db.disk.metadata_lsn = UINT64_C(0x1020304050607080);
-    PageId pid;
     Page p;
-    assert(!disk_allocate_page(&db.disk, &pid) && pid == 1);
+    assert(!page_allocate(&db, HEAP_PAGE, 1, &p));
+    PageId pid = p.h.id;
+    assert(pid == 1);
     assert(!buffer_load(&db.buffer, pid, &p) && !p.h.page_lsn);
     p.h.page_lsn = UINT64_C(0x1122334455667788);
-    assert(!buffer_store(&db.buffer, &p) && !database_close(&db));
+    assert(!buffer_store(&db.buffer, &p) && !transaction_commit(&db));
+    assert(!database_close(&db));
 
     FILE *f = fopen("v2.db", "rb");
     for (int i = 0; i < 2; i++) {
@@ -109,9 +113,12 @@ static void check_catalog_index(void)
     }
     s.columns[0].primary_key = true;
     assert(!database_open(&db, "wide.db"));
+    assert(!transaction_begin(&db));
     assert(!database_create_table(&db, "wide", &s, &t));
+    assert(!transaction_commit(&db) && !transaction_begin(&db));
     s.column_count++;
     assert(database_create_table(&db, "too_many", &s, &t) == RECORD_ERROR);
+    assert(!transaction_rollback(&db) && !transaction_begin(&db));
     RecordId rid;
     TableInfo info;
     Page root;
@@ -123,6 +130,7 @@ static void check_catalog_index(void)
             assert(root.h.type == LEAF_PAGE && root.h.count == 128);
         }
     }
+    assert(!transaction_commit(&db));
     assert(!database_close(&db) && !database_open(&db, "wide.db"));
     assert(!database_open_table(&db, "wide", &t) && !catalog_info(t, &info));
     assert(info.schema.column_count == MAX_COLUMNS);

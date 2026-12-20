@@ -7,21 +7,21 @@
 [公開 API](../../include/storage/database_manager.h) · [実装](../../src/storage/database/database_manager.c)
 
 1. `database_open(&db, path)` でファイルを開く。空ファイルは初期化する。
-2. `database_create_table(&db, name, &schema, &table)` または `database_open_table(&db, name, &table)` でテーブルを取得する。
+2. テーブル作成・行更新を行う場合は `transaction_begin(&db)` を実行する。`database_create_table(&db, name, &schema, &table)` または `database_open_table(&db, name, &table)` でテーブルを取得する。
 3. [行操作](record.md)や全件走査を実行する。
-4. `database_sync(&db)` は変更ページ、ファイルヘッダーの順に書き出し、OS に同期を要求する。
+4. 更新を確定するときは `transaction_commit(&db)`、失敗時は `transaction_rollback(&db)` を呼ぶ。`database_sync(&db)` は変更ページ、ファイルヘッダーの順に書き出し、OS に同期を要求する。
 5. `database_close(&db)` は通常は同期し、[トランザクション](transaction_manager.md) が残っていれば ROLLBACK する。取り消しに失敗した場合は再試行できるよう DB を開いたまま返す。
 
-[Database](../../include/storage/database.h) はディスク、キャッシュ、FSM、トランザクション管理情報を所有する。内部に自分のメンバへのポインタがあるため、開いている間はコピー・移動しない。Table と走査は DB を閉じるまで有効。キャッシュは `db.buffer.disk` から `db.disk` を参照する。Disk Manager はキャッシュや FSM への参照を持たない。[ファイル形式は v2](file_format.md) のみ対応。
+[Database](../../include/storage/database.h) はディスク、キャッシュ、FSM、トランザクション管理情報を所有する。内部に自分のメンバへのポインタがあるため、開いている間はコピー・移動しない。ROLLBACK 後は走査を最初からやり直し、取り消したテーブルのハンドルは破棄する。キャッシュは `db.buffer.disk` から `db.disk` を参照する。Disk Manager はキャッシュや FSM への参照を持たない。[ファイル形式は v2](file_format.md) のみ対応。
 
 ## Page Allocator
 
 [公開 API](../../include/storage/page_allocator.h) · [実装](../../src/storage/allocator/page_allocator.c)
 
-ヒープ、カタログ、B+ツリーが共通で利用する。
+ヒープ、カタログ、B+ツリーが ACTIVE 中に共通で利用する。
 
 - `page_allocate`（旧 buffer_new）は空きページリストの先頭から再利用し、空ならファイルを拡張する。種別と所有者を設定しキャッシュに反映する。
-- `page_release`（旧 buffer_free）は使用中や解放済みのページを拒否する。FSM から除外し、初期化したページを空きリストの先頭に戻す。呼び出し元で事前にリンクを外す。
+- `page_release`（旧 buffer_free）は使用中や解放済みのページを拒否する。`buffer_update` でページを初期化し、成功後に FSM から除外して空きリストの先頭に戻す。呼び出し元で事前にリンクを外す。
 
 ## Table Scan
 

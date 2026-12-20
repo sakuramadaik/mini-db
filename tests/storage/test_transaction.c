@@ -144,16 +144,18 @@ int main(void)
             assert(!memcmp(&page, &frame->page, sizeof page));
         }
     }
+    assert(!transaction_begin(&db));
     assert(!table_delete(t, 161));
+    assert(!transaction_commit(&db));
     check_steal(&db, t);
     check_structure(&db, t);
     check_failed_sync(&db, t);
 
     assert(!transaction_begin(&db));
     assert(!table_delete(t, 1));
-    BufferFrame *f = buffer_pin(&db.buffer, t.catalog_id);
+    const BufferFrame *f = buffer_pin(&db.buffer, t.catalog_id);
     assert(f && transaction_rollback(&db) == -1 && transaction_commit(&db) == -1);
-    buffer_unpin(f, false);
+    buffer_unpin(&db.buffer, f);
     assert(!database_close(&db));
     assert(!database_open(&db, "tx.db"));
     assert(!database_open_table(&db, "t", &t));

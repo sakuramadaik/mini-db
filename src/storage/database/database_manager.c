@@ -13,10 +13,7 @@ int database_open(Database *db, const char *path)
 
 int database_create_table(Database *db, const char *name, const Schema *schema, Table *out)
 {
-    if (!db->buffer.disk || db->transaction.state == TX_FAILED || !out)
-        return RECORD_ERROR;
-    int rc = catalog_create(db, name, schema, out);
-    return transaction_write_result(&db->transaction, rc);
+    return catalog_create(db, name, schema, out);
 }
 
 int database_open_table(Database *db, const char *name, Table *out)
@@ -36,7 +33,7 @@ int database_sync(Database *db)
 
 int database_close(Database *db)
 {
-    if (!db->buffer.disk)
+    if (!db->buffer.disk || buffer_has_pins(&db->buffer))
         return -1;
     int status = 0;
     if (db->transaction.state != TX_IDLE) {

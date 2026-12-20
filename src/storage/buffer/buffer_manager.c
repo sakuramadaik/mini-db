@@ -1,4 +1,4 @@
-#include "storage/buffer_manager.h"
+#include "buffer_update.h"
 #include "../disk/file_io.h"
 
 static bool available(const BufferManager *b)
@@ -49,14 +49,9 @@ static BufferFrame *pin(BufferManager *b, PageId id)
     return v;
 }
 
-BufferFrame *buffer_pin(BufferManager *b, PageId id)
+const BufferFrame *buffer_pin(BufferManager *b, PageId id)
 {
-    BufferFrame *f = pin(b, id);
-    if (f && b->transaction && transaction_record_undo(b->transaction, &f->page)) {
-        buffer_unpin(f, false);
-        return NULL;
-    }
-    return f;
+    return pin(b, id);
 }
 
 bool buffer_has_pins(const BufferManager *b)
@@ -76,11 +71,14 @@ int buffer_discard_all(BufferManager *b)
     return 0;
 }
 
-void buffer_unpin(BufferFrame *f, bool dirty)
+void buffer_unpin(BufferManager *b, const BufferFrame *frame)
 {
-    if (f->pins) {
-        f->dirty |= dirty;
-        f->pins--;
+    for (size_t i = 0; i < BUFFER_FRAMES; i++) {
+        BufferFrame *f = &b->frames[i];
+        if (f == frame && f->pins) {
+            f->pins--;
+            return;
+        }
     }
 }
 
@@ -90,18 +88,38 @@ int buffer_load(BufferManager *b, PageId id, Page *p)
     if (!f)
         return -1;
     *p = f->page;
-    buffer_unpin(f, false);
+    f->pins--;
+    return 0;
+}
+
+int buffer_update(BufferManager *b, PageId id, PageEdit edit, const void *arg)
+{
+    TransactionManager *tx = b->transaction;
+    if (!tx || tx->state != TX_ACTIVE)
+        return -1;
+    BufferFrame *f = pin(b, id);
+    if (!f)
+        return transaction_write_result(tx, -1);
+    // A reader must never observe a partial edit. Keep the frame pinned until done.
+    int rc = -1;
+    if (f->pins == 1 && !transaction_record_undo(tx, &f->page)) {
+        rc = edit(&f->page, arg);
+        if (!rc)
+            f->dirty = true;
+    }
+    f->pins--;
+    return transaction_write_result(tx, rc);
+}
+
+static int replace_page(Page *page, const void *arg)
+{
+    *page = *(const Page *)arg;
     return 0;
 }
 
 int buffer_store(BufferManager *b, const Page *p)
 {
-    BufferFrame *f = buffer_pin(b, p->h.id);
-    if (!f)
-        return -1;
-    f->page = *p;
-    buffer_unpin(f, true);
-    return 0;
+    return buffer_update(b, p->h.id, replace_page, p);
 }
 
 bool buffer_can_replace(const BufferManager *b)

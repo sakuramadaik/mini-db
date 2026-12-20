@@ -25,9 +25,11 @@ int catalog_info(Table t, TableInfo *m)
 
 int catalog_save(Table t, const TableInfo *m)
 {
+    if (!t.db || t.db->transaction.state != TX_ACTIVE)
+        return RECORD_ERROR;
     Page p;
     if (buffer_load(&t.db->buffer, t.catalog_id, &p) || p.h.type != CATALOG_PAGE || p.h.owner != m->id)
-        return -1;
+        return transaction_write_result(&t.db->transaction, -1);
     memcpy(p.data, m, sizeof *m);
     return buffer_store(&t.db->buffer, &p);
 }
@@ -51,7 +53,7 @@ int catalog_open(Database *d, const char *name, Table *t)
     return RECORD_NOT_FOUND;
 }
 
-int catalog_create(Database *d, const char *name, const Schema *s, Table *t)
+static int create_table(Database *d, const char *name, const Schema *s, Table *t)
 {
     Table other;
     int rc = catalog_open(d, name, &other);
@@ -82,4 +84,12 @@ int catalog_create(Database *d, const char *name, const Schema *s, Table *t)
     d->disk.next_table++;
     *t = (Table){d, p.h.id};
     return 0;
+}
+
+int catalog_create(Database *db, const char *name, const Schema *schema, Table *out)
+{
+    if (db->transaction.state != TX_ACTIVE)
+        return RECORD_ERROR;
+    int rc = out ? create_table(db, name, schema, out) : RECORD_ERROR;
+    return transaction_write_result(&db->transaction, rc);
 }

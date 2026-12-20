@@ -39,10 +39,8 @@ static int insert_row(Table t, const Value *v, size_t count, RecordId *r)
         return rc ? rc : RECORD_DUPLICATE;
     if (heap_insert(d, &m, &row, r))
         return -1;
-    if (index_insert(d, &m, key, *r)) {
-        heap_delete(d, &m, *r);
+    if (index_insert(d, &m, key, *r))
         return -1;
-    }
     return catalog_save(t, &m);
 }
 
@@ -64,10 +62,8 @@ static int update_row(Table t, uint32_t key, const Value *v, size_t count)
     // A growing row may need a different page. Install the new RID before freeing the old one.
     if (heap_insert(d, &m, &row, &fresh))
         return -1;
-    if (index_relocate(d, &m, key, fresh)) {
-        heap_delete(d, &m, fresh);
+    if (index_relocate(d, &m, key, fresh))
         return -1;
-    }
     if (heap_delete(d, &m, old))
         return -1;
     return catalog_save(t, &m);
@@ -89,15 +85,21 @@ static int delete_row(Table t, uint32_t key)
 
 int table_insert(Table t, const Value *v, size_t count, RecordId *r)
 {
+    if (!t.db || t.db->transaction.state != TX_ACTIVE)
+        return RECORD_ERROR;
     return transaction_write_result(&t.db->transaction, insert_row(t, v, count, r));
 }
 
 int table_update(Table t, uint32_t key, const Value *v, size_t count)
 {
+    if (!t.db || t.db->transaction.state != TX_ACTIVE)
+        return RECORD_ERROR;
     return transaction_write_result(&t.db->transaction, update_row(t, key, v, count));
 }
 
 int table_delete(Table t, uint32_t key)
 {
+    if (!t.db || t.db->transaction.state != TX_ACTIVE)
+        return RECORD_ERROR;
     return transaction_write_result(&t.db->transaction, delete_row(t, key));
 }

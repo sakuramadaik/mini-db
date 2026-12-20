@@ -55,11 +55,15 @@ static void check_allocator(Database *d)
     assert(!page_allocate(d, HEAP_PAGE, 1, &p));
     PageId id = p.h.id;
     uint32_t count = d->disk.page_count;
-    BufferFrame *held = buffer_pin(&d->buffer, id);
+    assert(!transaction_commit(d) && !transaction_begin(d));
+    const BufferFrame *held = buffer_pin(&d->buffer, id);
     assert(held && page_release(d, id) == -1);
-    buffer_unpin(held, false);
+    buffer_unpin(&d->buffer, held);
+    assert(!transaction_rollback(d) && !transaction_begin(d));
     assert(!page_release(d, id));
+    assert(!transaction_commit(d) && !transaction_begin(d));
     assert(page_release(d, id) == -1);
+    assert(!transaction_rollback(d) && !transaction_begin(d));
     assert(!page_allocate(d, LEAF_PAGE, 2, &p));
     assert(p.h.id == id && p.h.owner == 2 && p.h.type == LEAF_PAGE);
     assert(d->disk.page_count == count && !page_release(d, id));
@@ -71,6 +75,7 @@ int main(void)
     Table t, other;
     assert(!database_open(&db, "foundation.db"));
     assert(db.buffer.disk == &db.disk);
+    assert(!transaction_begin(&db));
     check_allocator(&db);
     assert(!database_create_table(&db, "t", &schema, &t));
     assert(!database_create_table(&db, "other", &schema, &other));
@@ -103,13 +108,14 @@ int main(void)
     assert(!buffer_store(&db.buffer, &saved));
     assert(!table_delete(t, 9));
     check_scan(t, (unsigned[]){2, 4}, 2);
-    assert(!database_sync(&db) && !database_close(&db));
+    assert(!transaction_commit(&db) && !database_close(&db));
 
     assert(!database_open(&db, "foundation.db"));
     assert(db.buffer.disk == &db.disk);
     assert(!database_open_table(&db, "t", &t));
     TableInfo info;
     assert(!catalog_info(t, &info) && !fsm_ready(&db.fsm, info.id));
+    assert(!transaction_begin(&db));
     RecordId reused = insert(t, 7, text);
     assert(reused.page_id == first.page_id && reused.slot_id == first.slot_id);
     assert(fsm_ready(&db.fsm, info.id));
@@ -132,7 +138,7 @@ int main(void)
     check_scan(other, (unsigned[]){9}, 1);
     assert(!table_delete(t, 7));
     check_scan(t, NULL, 0);
-    assert(!database_close(&db));
+    assert(!transaction_commit(&db) && !database_close(&db));
     assert(!db.buffer.disk);
     assert(database_sync(&db) == -1);
     assert(database_close(&db) == -1);

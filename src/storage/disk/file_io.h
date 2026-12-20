@@ -9,3 +9,5 @@ int file_open_db(DiskManager *disk, const char *path);
 int file_sync_db(DiskManager *disk);
 int file_close_db(DiskManager *disk);
 int file_truncate_pages(DiskManager *disk, PageId count);
+int disk_write_page(DiskManager *dm, PageId page_id, const void *buffer);
+int disk_allocate_page(DiskManager *dm, PageId *page_id);

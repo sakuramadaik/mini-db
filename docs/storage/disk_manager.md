@@ -61,8 +61,15 @@ Disk Manager は、DB ファイルを **1 ページ（4,096 バイト）単位**
 | 呼び出し例 | 動作 |
 | --- | --- |
 | `disk_read_page(&dm, id, buf)` | 指定ページから `buf` へ 1 ページ分を読み込む。 |
-| `disk_write_page(&dm, id, buf)` | `buf` から既存の指定ページへ 1 ページ分を書き込む。 |
 | `disk_get_page_count(&dm, &count)` | ファイルサイズから算出した総ページ数を `count` に格納する。 |
+
+### 内部の物理更新
+
+以下は [file_io.h](../../src/storage/disk/file_io.h) に限定する。通常の更新は ACTIVE 中に Buffer Manager と Page Allocator を経由する。初期化・ROLLBACK の復元処理は内部で直接 I/O を行う。
+
+| 呼び出し例 | 動作 |
+| --- | --- |
+| `disk_write_page(&dm, id, buf)` | `buf` から既存の指定ページへ 1 ページ分を書き込む。 |
 | `disk_allocate_page(&dm, &id)` | 末尾にページを追加し、割り当てたページ ID を `id` に格納する。 |
 
 ## 5. 処理フロー

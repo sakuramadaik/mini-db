@@ -3,10 +3,12 @@
 #include "storage/page_manager.h"
 
 struct Database;
+typedef uint64_t TransactionId;
 typedef enum { TX_IDLE, TX_ACTIVE, TX_FAILED } TransactionState;
 
 typedef struct {
     TransactionState state;
+    TransactionId transaction_id; // Last issued ID, zero before the first BEGIN.
     PageId catalog, free_head, page_count, next_table;
     Page *undo;
     size_t count, capacity;

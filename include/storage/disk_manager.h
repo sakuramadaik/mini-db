@@ -20,10 +20,6 @@ typedef struct {
 
 int disk_read_page(DiskManager *dm, PageId page_id, void *buffer);
 
-int disk_write_page(DiskManager *dm, PageId page_id, const void *buffer);
-
 int disk_get_page_count(DiskManager *dm, uint32_t *page_count);
-
-int disk_allocate_page(DiskManager *dm, PageId *page_id);
 
 #endif

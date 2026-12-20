@@ -178,21 +178,23 @@ static int insert(Database *d, TableInfo *m, Node *n, Entry e, Entry *right, uns
 
 int index_insert(Database *d, TableInfo *m, uint32_t k, RecordId r)
 {
+    if (!d || d->transaction.state != TX_ACTIVE)
+        return RECORD_ERROR;
     Node n;
     Entry extra = {0};
     if (m->root ? load(d, m, m->root, &n) : create(d, m, LEAF_PAGE, &n))
-        return -1;
+        return transaction_write_result(&d->transaction, -1);
     int rc = insert(d, m, &n, (Entry){k, r.page_id, r.slot_id, 0}, &extra, 0);
     if (rc)
-        return rc;
+        return transaction_write_result(&d->transaction, rc);
     if (extra.page) {
         Node root;
         if (create(d, m, BRANCH_PAGE, &root))
-            return -1;
+            return transaction_write_result(&d->transaction, -1);
         add(&root, 0, child(&n));
         add(&root, 1, extra);
         if (save(d, &root))
-            return -1;
+            return transaction_write_result(&d->transaction, -1);
         m->root = root.h.id;
     } else
         m->root = n.h.id;
@@ -201,12 +203,14 @@ int index_insert(Database *d, TableInfo *m, uint32_t k, RecordId r)
 
 int index_relocate(Database *d, TableInfo *m, uint32_t k, RecordId r)
 {
+    if (!d || d->transaction.state != TX_ACTIVE)
+        return RECORD_ERROR;
     Node n;
     if (leaf(d, m, k, &n))
-        return -1;
+        return transaction_write_result(&d->transaction, -1);
     unsigned i = lower(&n, k);
     if (i == n.h.count || n.items[i].key != k)
-        return -1;
+        return transaction_write_result(&d->transaction, -1);
     n.items[i] = (Entry){k, r.page_id, r.slot_id, 0};
     return save(d, &n);
 }
@@ -272,17 +276,19 @@ static int remove_key(Database *d, TableInfo *m, Node *n, uint32_t key, unsigned
 
 int index_remove(Database *d, TableInfo *m, uint32_t key)
 {
+    if (!d || d->transaction.state != TX_ACTIVE)
+        return RECORD_ERROR;
     if (!m->root)
-        return RECORD_NOT_FOUND;
+        return transaction_write_result(&d->transaction, RECORD_NOT_FOUND);
     Node n;
     if (load(d, m, m->root, &n))
-        return -1;
+        return transaction_write_result(&d->transaction, -1);
     int rc = remove_key(d, m, &n, key, 0);
     if (rc)
-        return rc;
+        return transaction_write_result(&d->transaction, rc);
     if (!n.h.count || (n.h.type == BRANCH_PAGE && n.h.count == 1)) {
         if (page_release(d, n.h.id))
-            return -1;
+            return transaction_write_result(&d->transaction, -1);
         m->root = n.h.count ? n.items[0].page : 0;
         return 0;
     }

@@ -59,37 +59,39 @@ static int store_row_page(Database *d, const Page *p)
 
 int heap_insert(Database *d, TableInfo *m, const Tuple *t, RecordId *r)
 {
+    if (!d || d->transaction.state != TX_ACTIVE)
+        return RECORD_ERROR;
     Page p;
     if (!t->size || t->size > MAX_TUPLE_SIZE || ensure_map(d, m))
-        return -1;
+        return transaction_write_result(&d->transaction, -1);
     PageId id;
     while ((id = fsm_find(&d->fsm, m->id, t->size)) != 0) {
         if (load(d, m, id, &p))
-            return -1;
+            return transaction_write_result(&d->transaction, -1);
         int rc = page_add(&p, t, &r->slot_id);
         if (rc < 0)
-            return -1;
+            return transaction_write_result(&d->transaction, -1);
         if (!rc) {
             r->page_id = id;
             return store_row_page(d, &p);
         }
         // Correct an optimistic estimate before looking for another page.
         if (fsm_update(&d->fsm, &p))
-            return -1;
+            return transaction_write_result(&d->transaction, -1);
     }
     if (page_allocate(d, HEAP_PAGE, m->id, &p) || page_add(&p, t, &r->slot_id))
-        return -1;
+        return transaction_write_result(&d->transaction, -1);
     p.h.prev = m->last;
     r->page_id = p.h.id;
     if (buffer_store(&d->buffer, &p))
-        return -1;
+        return transaction_write_result(&d->transaction, -1);
     if (m->last) {
         Page prev;
         if (load(d, m, m->last, &prev))
-            return -1;
+            return transaction_write_result(&d->transaction, -1);
         prev.h.next = p.h.id;
         if (buffer_store(&d->buffer, &prev))
-            return -1;
+            return transaction_write_result(&d->transaction, -1);
     } else
         m->first = p.h.id;
     m->last = p.h.id;
@@ -108,34 +110,41 @@ int heap_read(Database *d, const TableInfo *m, RecordId r, Tuple *t)
 
 int heap_replace(Database *d, const TableInfo *m, RecordId r, const Tuple *t)
 {
+    if (!d || d->transaction.state != TX_ACTIVE)
+        return RECORD_ERROR;
     Page p;
     if (load(d, m, r.page_id, &p))
-        return -1;
+        return transaction_write_result(&d->transaction, -1);
     int rc = page_replace(&p, r.slot_id, t);
+    // Positive means the caller should relocate this row within the same TX.
+    if (rc < 0)
+        return transaction_write_result(&d->transaction, rc);
     return rc ? rc : store_row_page(d, &p);
 }
 
 int heap_delete(Database *d, TableInfo *m, RecordId r)
 {
+    if (!d || d->transaction.state != TX_ACTIVE)
+        return RECORD_ERROR;
     Page p, q;
     if (load(d, m, r.page_id, &p) || page_delete(&p, r.slot_id))
-        return -1;
+        return transaction_write_result(&d->transaction, -1);
     if (page_get_record_count(&p))
         return store_row_page(d, &p);
     if (p.h.prev) {
         if (load(d, m, p.h.prev, &q))
-            return -1;
+            return transaction_write_result(&d->transaction, -1);
         q.h.next = p.h.next;
         if (buffer_store(&d->buffer, &q))
-            return -1;
+            return transaction_write_result(&d->transaction, -1);
     } else
         m->first = p.h.next;
     if (p.h.next) {
         if (load(d, m, p.h.next, &q))
-            return -1;
+            return transaction_write_result(&d->transaction, -1);
         q.h.prev = p.h.prev;
         if (buffer_store(&d->buffer, &q))
-            return -1;
+            return transaction_write_result(&d->transaction, -1);
     } else
         m->last = p.h.prev;
     return page_release(d, r.page_id);

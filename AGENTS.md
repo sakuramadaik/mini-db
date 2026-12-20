@@ -14,7 +14,8 @@ C11 で実装する学習用 DBMS。全体像は [アーキテクチャ](docs/ar
   [Parser](src/cli/parser.c) → [Executor](src/cli/executor.c) の順に追う。
   現在は `help` と `exit` に対応し、ストレージ層には未接続。
 - DB 操作は [基本操作テスト](tests/storage/test_storage.c) が最小の使用例。
-  `database_open` で DB を開き、`database_create_table` または `database_open_table` でテーブルを取得する。
+  `database_open` 後、テーブル作成と行更新には明示的な `transaction_begin` が必須。参照は IDLE でも可能。
+  [更新境界テスト](tests/storage/test_explicit_tx.c) で操作の可否と TX ID を確認する。
 - 行操作の窓口は [record_manager.h](include/storage/record_manager.h)。
   以下は目的別に実装を読む順番。
 

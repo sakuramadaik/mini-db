@@ -17,11 +17,9 @@ typedef struct BufferManager {
     uint64_t hits, misses;
 } BufferManager;
 bool buffer_has_pins(const BufferManager *buffer);
-// Rollback only. Discards dirty frames without writing them back.
-int buffer_discard_all(BufferManager *buffer);
-// Mutable pin reserves an undo image. Use buffer_load for read-only access.
-BufferFrame *buffer_pin(BufferManager *, PageId);
-void buffer_unpin(BufferFrame *, bool dirty);
+// Read-only pin. All changes pass through the update path.
+const BufferFrame *buffer_pin(BufferManager *, PageId);
+void buffer_unpin(BufferManager *, const BufferFrame *);
 int buffer_flush(BufferManager *);
 int buffer_load(BufferManager *, PageId, Page *);
 int buffer_store(BufferManager *, const Page *);

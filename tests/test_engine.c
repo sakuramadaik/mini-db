@@ -39,30 +39,34 @@ static void cache(void)
 {
     Database d;
     assert(!database_open(&d, "cache.db"));
-    BufferFrame *held[BUFFER_FRAMES];
-    for (unsigned i = 0; i <= BUFFER_FRAMES; i++) {
-        PageId id;
-        assert(!disk_allocate_page(&d.disk, &id));
-        BufferFrame *f = buffer_pin(&d.buffer, id);
-        if (i == BUFFER_FRAMES) {
-            assert(!f);
-            Page page;
-            uint32_t count = d.disk.page_count;
-            assert(page_allocate(&d, HEAP_PAGE, 1, &page) == -1);
-            assert(d.disk.page_count == count);
-            break;
-        }
-        assert(f);
-        held[i] = f;
-        f->page.data[0] = 42;
-    }
-    for (unsigned i = 0; i < BUFFER_FRAMES; i++)
-        buffer_unpin(held[i], true);
+    assert(!transaction_begin(&d));
+    const BufferFrame *held[BUFFER_FRAMES];
     Page p;
+    for (unsigned i = 0; i < BUFFER_FRAMES; i++) {
+        assert(!page_allocate(&d, HEAP_PAGE, 1, &p));
+        p.data[0] = 42;
+        assert(!buffer_store(&d.buffer, &p));
+        held[i] = buffer_pin(&d.buffer, p.h.id);
+        assert(held[i]);
+    }
+    uint32_t count = d.disk.page_count;
+    assert(page_allocate(&d, HEAP_PAGE, 1, &p) == -1);
+    assert(d.disk.page_count == count && d.transaction.state == TX_FAILED);
+    for (unsigned i = 0; i < BUFFER_FRAMES; i++)
+        buffer_unpin(&d.buffer, held[i]);
+    assert(!transaction_rollback(&d));
+    assert(!transaction_begin(&d));
+    for (unsigned i = 0; i < BUFFER_FRAMES; i++) {
+        assert(!page_allocate(&d, HEAP_PAGE, 1, &p));
+        p.data[0] = 42;
+        assert(!buffer_store(&d.buffer, &p));
+    }
     assert(!buffer_load(&d.buffer, 1, &p));
-    assert(!buffer_load(&d.buffer, BUFFER_FRAMES + 1, &p));
-    assert(held[0]->page.h.id == 1 && held[1]->page.h.id == BUFFER_FRAMES + 1);
+    assert(!page_allocate(&d, HEAP_PAGE, 1, &p));
+    assert(p.h.id == BUFFER_FRAMES + 1);
+    assert(d.buffer.frames[0].page.h.id == 1 && d.buffer.frames[1].page.h.id == p.h.id);
     assert(!buffer_load(&d.buffer, 2, &p) && p.data[0] == 42);
+    assert(!transaction_commit(&d));
     assert(!database_close(&d));
 }
 
@@ -73,19 +77,25 @@ int main(void)
     Table a, b, other;
     RecordId r;
     assert(!database_open(&d, "engine.db"));
+    assert(!transaction_begin(&d));
     assert(!database_create_table(&d, "users", &users, &a));
     assert(!database_create_table(&d, "products", &products, &b));
+    assert(!transaction_commit(&d) && !transaction_begin(&d));
     assert(database_create_table(&d, "users", &users, &other) == RECORD_DUPLICATE);
+    assert(!transaction_rollback(&d) && !transaction_begin(&d));
     Schema bad = users;
     bad.columns[1].nullable = 1;
     assert(database_create_table(&d, "bad", &bad, &other) == RECORD_ERROR);
+    assert(!transaction_rollback(&d) && !transaction_begin(&d));
     Value v[] = {{.type = TYPE_VARCHAR, .text = "abc"},
                  {.type = TYPE_INT},
                  {.type = TYPE_BOOL, .boolean = true},
                  {.type = TYPE_BIGINT, .bigint = -9000000000LL}};
     assert(table_insert(a, v, 3, &r) == RECORD_ERROR);
+    assert(!transaction_rollback(&d) && !transaction_begin(&d));
     v[0].type = TYPE_INT;
     assert(table_insert(a, v, 4, &r) == RECORD_ERROR);
+    assert(!transaction_rollback(&d) && !transaction_begin(&d));
     v[0].type = TYPE_VARCHAR;
     assert(!table_insert(b, v + 1, 1, &r));
     assert(table_read(a, r, &(Tuple){0}) == RECORD_ERROR);
@@ -95,7 +105,9 @@ int main(void)
         assert(!table_insert(a, v, 4, &r));
     }
     v[1].integer = 0;
+    assert(!transaction_commit(&d) && !transaction_begin(&d));
     assert(table_insert(other, v, 4, &r) == RECORD_DUPLICATE);
+    assert(!transaction_rollback(&d) && !transaction_begin(&d));
     char large[4001];
     memset(large, 'x', 4000);
     large[4000] = 0;
@@ -105,6 +117,7 @@ int main(void)
     v[1].integer = 1;
     assert(!table_update(a, 1, v, 4));
     assert(d.buffer.hits && d.buffer.misses > BUFFER_FRAMES);
+    assert(!transaction_commit(&d));
     assert(!database_close(&d) && !database_open(&d, "engine.db"));
     assert(!database_open_table(&d, "users", &a) && !database_open_table(&d, "products", &b));
     assert(!table_find(b, 0, &r));
@@ -128,6 +141,7 @@ int main(void)
     table_scan_end(&scan);
     unsigned next = 133;
     assert(!table_range(a, 133, 19000, visit, &next) && next == 19001);
+    assert(!transaction_begin(&d));
     uint32_t pages = d.disk.page_count;
     for (unsigned i = 0; i < ROWS; i++) {
         unsigned k = i * 3571 % ROWS;
@@ -136,8 +150,10 @@ int main(void)
     }
     TableInfo m;
     assert(!catalog_info(a, &m) && !m.root && !m.first && !m.last);
+    assert(!transaction_commit(&d));
     assert(!database_close(&d) && !database_open(&d, "engine.db"));
     assert(!database_open_table(&d, "users", &a));
+    assert(!transaction_begin(&d));
     for (unsigned i = 0; i < 500; i++) {
         v[1].integer = i;
         assert(!table_insert(a, v, 4, &r));
@@ -145,6 +161,7 @@ int main(void)
     assert(d.disk.page_count == pages);
     next = 0;
     assert(!table_range(a, 0, UINT32_MAX, visit, &next) && next == 500);
+    assert(!transaction_commit(&d));
     assert(!database_close(&d));
     FILE *f = fopen("engine.db", "r+b");
     assert(f);

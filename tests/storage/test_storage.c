@@ -44,6 +44,7 @@ int main(void)
     };
 
     assert(database_open(&db, path) == 0);
+    assert(!transaction_begin(&db));
     assert(database_create_table(&db, "items", &schema, &table) == RECORD_OK);
     assert(table_insert(table, values, 2, &rid) == RECORD_OK);
     puts("[PASS] INSERT");
@@ -51,7 +52,9 @@ int main(void)
     check_row(table, 100, 200);
     puts("[PASS] SELECT");
 
+    assert(!transaction_commit(&db) && !transaction_begin(&db));
     assert(table_insert(table, values, 2, &rid) == RECORD_DUPLICATE);
+    assert(!transaction_rollback(&db) && !transaction_begin(&db));
     puts("[PASS] DUPLICATE KEY");
 
     values[1].integer = 300;
@@ -59,18 +62,19 @@ int main(void)
     check_row(table, 100, 300);
     puts("[PASS] UPDATE");
 
-    assert(database_sync(&db) == 0);
+    assert(!transaction_commit(&db));
     assert(database_close(&db) == 0);
     assert(database_open(&db, path) == 0);
     assert(database_open_table(&db, "items", &table) == RECORD_OK);
     check_row(table, 100, 300);
     puts("[PASS] PERSISTENCE");
 
+    assert(!transaction_begin(&db));
     assert(table_delete(table, 100) == RECORD_OK);
     assert(table_find(table, 100, &rid) == RECORD_NOT_FOUND);
     puts("[PASS] DELETE");
 
-    assert(database_sync(&db) == 0);
+    assert(!transaction_commit(&db));
     assert(database_close(&db) == 0);
     assert(remove(path) == 0);
     return 0;
