@@ -7,6 +7,42 @@ mini-db は、複数のテーブルを 1 つの DB ファイルに保存する�
 - [CLI](../src/cli/) は入力を Parser で解析し、Executor で `help` と `exit` を実行する。ストレージ層にはまだ接続していない。
 - [ストレージ層](../src/storage/) は C API から利用する。[結合テスト](../tests/test_engine.c) でテーブル作成から行の読み書きまでを追える。
 
+## 全体構成
+
+矢印は主な呼び出し先と読み書きするファイルを示す。現在、DB 操作の入口は C API で、CLI は独立して動く。
+
+```mermaid
+flowchart TD
+    CLI["CLI → Parser → Executor<br/>help / exit のみ"]
+    API["C API<br/>アプリ・テストから利用"]
+    API --> DB["Database Manager<br/>開閉・テーブル取得"]
+    API --> ROW["Record Manager（行操作）<br/>Table Scan（全件走査）"]
+    API --> TX["Transaction Manager<br/>BEGIN・COMMIT・ROLLBACK"]
+
+    DB --> CAT["Catalog Manager<br/>テーブル定義と起点"]
+    ROW --> CAT
+    ROW --> IDX["B+ ツリー<br/>主キー → RecordId"]
+    ROW --> HEAP["Heap Manager<br/>行の格納・取得"]
+    ROW --> TUP["Schema / Tuple<br/>列定義・行の変換"]
+    HEAP --> PAGE["Page Manager<br/>ページ内のスロット"]
+    HEAP --> FSM["Free Space Manager<br/>空き容量の検索"]
+
+    CAT --> BUF["Buffer Manager<br/>ページキャッシュ"]
+    IDX --> BUF
+    HEAP --> BUF
+    IDX --> ALLOC["Page Allocator<br/>確保・再利用"]
+    HEAP --> ALLOC
+    ALLOC --> BUF
+    ALLOC --> DISK["Disk Manager"]
+    BUF --> DISK
+    BUF --> LOG["Log Manager"]
+    TX --> LOG
+    DISK --> DATA[("DB ファイル<br/>カタログ・行・索引")]
+    LOG --> WAL[("WAL ファイル<br/>更新・確定・取消の履歴")]
+```
+
+[Database 構造体](../include/storage/database.h) は、DB ごとに Disk・Buffer・Log・Transaction・Free Space の各 Manager の状態を保持する。起動時の復旧と Checkpoint の連携は次の図で示す。
+
 ## 更新と障害復旧
 
 ```mermaid
