@@ -57,6 +57,8 @@ C11 で実装する学習用 DBMS。全体像は [アーキテクチャ](docs/ar
 
 ## ビルドと検証
 
+[障害試験記録](docs/implementation/storage_v2_faults.md) と [SIGKILL・I/O 障害注入テスト](tests/storage/test_faults.c) を参照。
+
 Linux、GCC、GNU Make を使用。リポジトリのルートで実行する。
 
 ```sh

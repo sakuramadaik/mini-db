@@ -31,6 +31,7 @@ test: $(TESTS)
 	for test in $(abspath $(TESTS)); do (cd "$$dir" && "$$test"); done; \
 	rm -rf "$$dir"
 
+build/tests/storage/test_faults: LDFLAGS += -Wl,--wrap=pwrite64 -Wl,--wrap=fsync -Wl,--wrap=log_flush
 build/tests/storage/test_checkpoint: LDFLAGS += -Wl,--wrap=file_sync_db
 build/tests/storage/test_recovery: LDFLAGS += -Wl,--wrap=disk_write_page -Wl,--wrap=log_flush_until
 

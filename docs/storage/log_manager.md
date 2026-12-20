@@ -36,3 +36,9 @@ CLR は UNDO の LSN 8 B と復元ページ、CLR_META は BEGIN の LSN 8 B と
 - COMMIT は [Transaction Manager](transaction_manager.md) が NO-FORCE 方式で処理する。[Checkpoint](checkpoint_manager.md) 完了時に復旧の基準点を更新する。ログの切り捨ては行わないため、更新回数に応じて WAL が増える。
 
 [WAL 結合テスト](../../tests/storage/test_wal.c)
+
+## WAL を読むときの注意
+
+レコード全長は 48 B のヘッダーを含む。次の物理位置は現在位置に全長を足して求める。LSN は 1 ずつ増える。BEGIN と CHECKPOINT の PrevLSN は 0、CHECKPOINT の TX ID も 0。ページを対象としない記録のページ ID は 0。
+
+WAL の CRC32C は [DB ページ](file_format.md) と同じ方式を使う。ファイル先頭、レコードヘッダー、データ領域を個別に検証する。完全なヘッダーを検証できてもデータが途中で終わる例は [障害試験](../implementation/storage_v2_faults.md) を参照。

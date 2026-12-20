@@ -128,7 +128,7 @@ Record Manager → 索引に 100 → {5, 2} を登録し、カタログを更新
 
 - Heap Manager が更新する `TableInfo` は呼び出し元から渡されたコピー。カタログへの反映は Record Manager が `catalog_save` で行う。同期の順序は [Database Manager](foundation.md) が管理する。
 - 内部関数 `load` は `owner == m->id` と `type == HEAP_PAGE` を確認する。ただし削除済みのスロットは再利用されるため、古い `RecordId` が同じ行を指す保証はない。
-- 複数ページの変更をまとめて取り消す仕組みは未実装。途中で書き込みに失敗すると、前後のリンクが片方しか更新されていない場合がある。
+- リンク更新の途中で失敗したら [ROLLBACK](transaction_manager.md) でヒープ、索引、カタログをまとめて戻す。異常終了時は [起動時復旧](recovery_manager.md) が未確定分を取り消す。
 
 ## 7. 今後の改善点
 

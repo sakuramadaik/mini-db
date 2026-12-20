@@ -42,7 +42,7 @@ Disk Manager は、DB ファイルを **1 ページ（4,096 バイト）単位**
 | `fd` | — | OS が開いたファイルを識別するファイルディスクリプタ |
 | `catalog` | `catalog` | テーブル定義をたどるための先頭ページ ID |
 | `free_head` | `free_head` | 再利用できる空きページのリストの先頭 ID |
-| `page_count` | `count` | 総ページ数。オープン時はファイルサイズから求めた値と照合する |
+| `page_count` | `count` | 総ページ数。起動時復旧の後にファイルサイズから求めた値と照合する |
 | `next_table` | `next_table` | 次に割り当てるテーブル ID |
 | `metadata_lsn` | `metadata_lsn` | 管理情報の LSN |
 | `database_id` | `database_id` | DB ごとに生成する 16 バイトの識別子 |
@@ -65,7 +65,7 @@ Disk Manager は、DB ファイルを **1 ページ（4,096 バイト）単位**
 
 ### 内部の物理更新
 
-以下は [file_io.h](../../src/storage/disk/file_io.h) に限定する。通常の更新は ACTIVE 中に Buffer Manager と Page Allocator を経由する。初期化・ROLLBACK の復元処理は内部で直接 I/O を行う。
+以下は [file_io.h](../../src/storage/disk/file_io.h) に限定する。通常の更新は ACTIVE 中に Buffer Manager と Page Allocator を経由する。初期化・起動時復旧・ROLLBACK の復元処理は内部で直接 I/O を行う。
 
 | 呼び出し例 | 動作 |
 | --- | --- |
@@ -138,26 +138,29 @@ sequenceDiagram
     participant BM as Buffer Manager
     participant DM as Disk Manager
     participant FSM as Free Space Manager
+    participant LM as Log Manager
+    DB->>LM: log_flush
     DB->>BM: buffer_flush
     loop 変更済みページごと
         BM->>DM: file_write_frame
     end
     DB->>DM: file_sync_db
     opt database_close の場合
+        DB->>LM: CHECKPOINT を追記・同期し WAL を閉じる
         DB->>FSM: fsm_destroy
         DB->>DB: キャッシュからディスクへの参照を外す
         DB->>DM: file_close_db
     end
 ```
 
-図は正常時の流れ。`database_sync` 後は DB を使い続けられる。`database_close` は同期に失敗しても終了処理を行い、`-1` を返す。
+図は IDLE での正常時の流れ。終了時に未確定の更新があれば先に ROLLBACK し、取消に失敗した場合は再試行できるよう開いたまま返す。`database_sync` 後は DB を使い続けられる。`database_close` は同期に失敗しても終了処理を行い、`-1` を返す。
 
 
 ## 6. 制約・注意事項
 
 - 読み書き用の `buf` には少なくとも `PAGE_SIZE` バイトを確保する。ページ 0 はヘッダー専用とする。
 - 通常のページ操作には `buffer_load` と `buffer_store` を使う。直接ファイルを読み書きすると、キャッシュとファイルの内容が食い違うことがある。
-- ファイルサイズがページサイズの倍数でない場合や、総ページ数が `UINT32_MAX` を超える場合は開けない。
+- 部分書き込みで末尾が欠けた場合は `file_recover_size` で WAL に基づいてサイズを修復する。復旧後のサイズはページサイズの倍数で、総ページ数の上限は `UINT32_MAX`。
 - 同じ DB ファイルは同時に複数開かない。異常終了後は [Recovery Manager](recovery_manager.md) が起動時に復旧する。
 
 ## 7. 今後の改善点

@@ -34,3 +34,7 @@ flowchart TD
 - CLR_META を伴わない旧形式の取消完了履歴は受け付けない。DB と WAL は対で保管する。
 - 全履歴を走査するため、起動時間は WAL の長さに依存する。主なメモリ使用量は最大ページ数と単一 TX の UNDO 件数に比例する。
 - [Checkpoint](checkpoint_manager.md) より前の破損ページを直すため、必要に応じて全履歴を再解析する。
+
+## 再停止を追う例
+
+[復旧テスト](../../tests/storage/test_recovery.c) の `crash(UNDO_SYNC)` では、CLR を同期してから復元ページを書き込むまでの間に停止する。次の起動で CLR を REDO し、未処理の別ページで再び停止する。最後の `verify` で主キー検索と走査件数を照合する。[ほかの停止位置と検証範囲](../implementation/storage_v2_faults.md)

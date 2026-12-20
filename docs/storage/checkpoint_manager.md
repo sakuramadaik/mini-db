@@ -21,3 +21,7 @@ NO-FORCE では COMMIT レコードまでの WAL 同期で確定する。BEGIN �
 新しい CHECKPOINT が残っていなければ、直前の有効な記録を使う。初回記録前は WAL 先頭から復旧する。チェックサムやヘッダーの破損でログの境界を安全に判定できない場合は起動を拒否する。
 
 WAL は切り捨てない。[Recovery Manager](recovery_manager.md) は通常、最後の CHECKPOINT より後の更新を解析する。基準点以前のページが破損し、以降のログに復元用イメージがない場合は保持している全履歴を使う。
+
+## 失敗時の基準点
+
+`pending_checkpoint` は追記済みで同期未確認の LSN。WAL 同期が成功し、その LSN が永続化済みの範囲に入ると `history.checkpoint_lsn` が進む。同期結果が不明なまま停止した場合は、再起動時に実際に読み取れた完全な記録から基準点を決める。[同期境界の試験](../implementation/storage_v2_faults.md)

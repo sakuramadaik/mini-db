@@ -21,7 +21,7 @@
 | 5 | ROLLBACK と補償ログ（CLR） | 完了 |
 | 6 | [Recovery Manager](../storage/recovery_manager.md) | 完了 |
 | 7 | [Checkpoint Manager と NO-FORCE](../storage/checkpoint_manager.md) | 完了 |
-| 8 | 障害試験と設計書整備 | 未着手 |
+| 8 | [障害試験と設計書整備](storage_v2_faults.md) | 完了 |
 
 各フェーズで既存テストを仕様に合わせて更新し、新しいテストを追加する。通常ビルド、全テスト、AddressSanitizer・UndefinedBehaviorSanitizer で検証する。関連文書も更新し、コミット・プッシュは依頼がある場合に行う。
 
@@ -135,6 +135,8 @@ Database Manager は物理オープン後に DB と WAL の対応を確認し、
 
 ## Phase 8　障害試験と設計書整備
 
+[試験結果・再現方法・未検証の条件](storage_v2_faults.md)
+
 子プロセスの強制終了と I/O 障害注入を併用する。正常な close を通さず再起動し、行データ、主キー検索、全件走査、管理情報、実ファイルサイズを照合する。
 
 | 停止・故障箇所 | 期待結果 |
@@ -147,5 +149,5 @@ Database Manager は物理オープン後に DB と WAL の対応を確認し、
 | WAL・ページの部分書き込み、CRC 不正、別 DB の WAL | 安全に復元できる場合だけ起動する |
 | WAL 書き込み・fsync 失敗 | 未保護ページの書き出しや誤った成功応答を防ぐ |
 
-- [ ] 上記の障害試験、通常テスト、サニタイザー検証の結果と未検証の障害条件を記録する。
-- [ ] アーキテクチャ、機能一覧、既存設計書を更新する。Log・Recovery・Checkpoint の各 Manager と WAL・DB ファイル形式の文書を整備し、学習用の空欄は維持する。
+- [x] 上記の障害試験、通常テスト、サニタイザー検証の結果と未検証の障害条件を記録する。
+- [x] アーキテクチャ、機能一覧、既存設計書を更新する。Log・Recovery・Checkpoint の各 Manager と WAL・DB ファイル形式の文書を整備し、学習用の空欄は維持する。

@@ -11,7 +11,7 @@
 3. `table_insert` にスキーマ順の Value 配列を渡す。検索は `table_find` → `table_read` → `tuple_decode` の順で行う。復号後の文字列は Tuple 内を指す。
 4. `table_update` は主キーを維持して行全体を更新する。行が移動する場合があるため、更新後は主キーで再検索する。削除した RecordId は再利用される。
 5. `table_range` は閉区間を昇順に走査する。コールバック内でテーブルを変更しない。非ゼロの戻り値は呼び出し元にそのまま返る。
-6. 更新成功時は `transaction_commit`、更新失敗時は `transaction_rollback` を呼ぶ。`database_sync` だけでは確定しない。未確定のトランザクションを残して `database_close` すると取り消される。いずれも戻り値を確認する。
+6. 更新成功時は `transaction_commit`、更新失敗時は `transaction_rollback` を呼ぶ。`database_sync` だけでは確定しない。通常の未確定 TX は終了時に取り消す。COMMIT 同期に失敗して TX_COMMITTING に留まった場合は、再オープンして確定状態を確認する。いずれも戻り値を確認する。
 
 通常の成功は RECORD_OK (0)。検索対象なしは RECORD_NOT_FOUND、重複は RECORD_DUPLICATE、型違い・不正な入力・入出力失敗は RECORD_ERROR。v1 ファイルは変更せずに拒否する。
 
@@ -19,6 +19,7 @@
 
 | 担当 | 形式と不変条件 |
 | --- | --- |
+| WAL | COMMIT 成功時点で WAL は同期済み。DB ファイルとの同期境界は [Checkpoint](checkpoint_manager.md)。[障害試験](../implementation/storage_v2_faults.md) を参照。 |
 | disk | 4096 バイト固定。ページ 0 は識別子、バージョン、ページサイズ、総ページ数、カタログ先頭、空きリスト先頭、次のテーブル ID。リンクの 0 は終端。 |
 | buffer | DB ごとに 16 フレーム。最後の pin 時刻で LRU を決める。pin 中は追い出さず、更新成功時に内部で dirty を設定する。ヒット率は hits / (hits + misses)。通常のページ操作には buffer_load/store を使い、キャッシュ中のページに直接ディスク I/O を混在させない。 |
 | catalog | テーブルごとに 1 ページ。単方向リストで接続する。名前は最大 63 バイト。最大 32 列。TYPE_INT (uint32_t) の非 NULL 主キーが 1 列必要。 |

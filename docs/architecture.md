@@ -7,6 +7,24 @@ mini-db は、複数のテーブルを 1 つの DB ファイルに保存する�
 - [CLI](../src/cli/) は入力を Parser で解析し、Executor で `help` と `exit` を実行する。ストレージ層にはまだ接続していない。
 - [ストレージ層](../src/storage/) は C API から利用する。[結合テスト](../tests/test_engine.c) でテーブル作成から行の読み書きまでを追える。
 
+## 更新と障害復旧
+
+```mermaid
+flowchart LR
+    T[Transaction Manager] -->|COMMIT まで同期| L[Log Manager]
+    B[Buffer Manager] -->|UNDO・REDO| L
+    L --> W[(WAL)]
+    B -->|WAL 同期後に書き戻す| D[Disk Manager]
+    D --> F[(DB)]
+    C[Checkpoint Manager] -->|全変更を同期| B
+    C -->|完了記録| L
+    R[Recovery Manager] -->|履歴を読む| L
+    R -->|REDO| D
+    R -->|未確定分を取り消す| T
+```
+
+未確定ページも追い出せる（STEAL）。COMMIT 時は WAL の同期で確定し、DB ページの書き戻しは後でもよい（NO-FORCE）。[障害試験の結果](implementation/storage_v2_faults.md) では、この二つを確かめる停止位置と復旧結果をまとめている。
+
 ## ストレージの構成
 
 | コンポーネント | 役割 |
