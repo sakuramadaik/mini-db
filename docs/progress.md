@@ -12,7 +12,7 @@
 | [Page Allocator](storage/page_allocator.md) | 雛形 |  |  |
 | [Free Space Manager](storage/free_space_manager.md) | 雛形 |  |  |
 | [Table Scan](storage/table_scan.md) | 雛形 |  |  |
-| [Catalog Manager](storage/catalog_manager.md) | 雛形 |  |  |
+| [Catalog Manager](storage/catalog_manager.md) | 雛形 | ✓ | ✓ |
 | [B+ ツリー](storage/bptree.md) | 雛形 |  |  |
 | [Schema](storage/schema.md) | 雛形 |  |  |
 | [Tuple](storage/tuple.md) | 雛形 |  |  |
